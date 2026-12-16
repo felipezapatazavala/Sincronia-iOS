@@ -1,0 +1,365 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		B10000010000000000000001 /* SincroniaApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000010000000000000001 /* SincroniaApp.swift */; };
+		B10000020000000000000002 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000020000000000000002 /* ContentView.swift */; };
+		B10000030000000000000003 /* RedcumbreService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000030000000000000003 /* RedcumbreService.swift */; };
+		B10000040000000000000004 /* SincroniaBHEService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000040000000000000004 /* SincroniaBHEService.swift */; };
+		B10000050000000000000005 /* SIIEmisorLocalView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000050000000000000005 /* SIIEmisorLocalView.swift */; };
+		B10000060000000000000006 /* SincroniaStoreManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000060000000000000006 /* SincroniaStoreManager.swift */; };
+		B10000070000000000000007 /* SincroniaDataPortability.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000070000000000000007 /* SincroniaDataPortability.swift */; };
+		B10000080000000000000008 /* SincroniaCloudSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000080000000000000008 /* SincroniaCloudSync.swift */; };
+		B10000090000000000000009 /* SincroniaCalendarSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000090000000000000009 /* SincroniaCalendarSync.swift */; };
+		B10000100000000000000010 /* SincroniaThemeAndAnalytics.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000100000000000000010 /* SincroniaThemeAndAnalytics.swift */; };
+		B10000110000000000000011 /* SincroniaBookingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000110000000000000011 /* SincroniaBookingView.swift */; };
+		B10000120000000000000012 /* SincroniaOnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000120000000000000012 /* SincroniaOnboardingView.swift */; };
+		B20000010000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F20000010000000000000001 /* Assets.xcassets */; };
+		B20000020000000000000002 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = F20000020000000000000002 /* PrivacyInfo.xcprivacy */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		A00000010000000000000001 /* Sincronia.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Sincronia.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		F10000010000000000000001 /* SincroniaApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SincroniaApp.swift; sourceTree = "<group>"; };
+		F10000020000000000000002 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		F10000030000000000000003 /* RedcumbreService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RedcumbreService.swift; sourceTree = "<group>"; };
+		F10000040000000000000004 /* SincroniaBHEService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SincroniaBHEService.swift; sourceTree = "<group>"; };
+		F10000050000000000000005 /* SIIEmisorLocalView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SIIEmisorLocalView.swift; sourceTree = "<group>"; };
+		F10000060000000000000006 /* SincroniaStoreManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SincroniaStoreManager.swift; sourceTree = "<group>"; };
+		F10000070000000000000007 /* SincroniaDataPortability.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SincroniaDataPortability.swift; sourceTree = "<group>"; };
+		F10000080000000000000008 /* SincroniaCloudSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SincroniaCloudSync.swift; sourceTree = "<group>"; };
+		F10000090000000000000009 /* SincroniaCalendarSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SincroniaCalendarSync.swift; sourceTree = "<group>"; };
+		F10000100000000000000010 /* SincroniaThemeAndAnalytics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SincroniaThemeAndAnalytics.swift; sourceTree = "<group>"; };
+		F10000110000000000000011 /* SincroniaBookingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SincroniaBookingView.swift; sourceTree = "<group>"; };
+		F10000120000000000000012 /* SincroniaOnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SincroniaOnboardingView.swift; sourceTree = "<group>"; };
+		F20000010000000000000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		F20000020000000000000002 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		F30000010000000000000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		F30000020000000000000002 /* Sincronia.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Sincronia.entitlements; sourceTree = "<group>"; };
+		F30000030000000000000003 /* SincroniaProducts.storekit */ = {isa = PBXFileReference; lastKnownFileType = text; path = SincroniaProducts.storekit; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		D10000010000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		G00000010000000000000001 = {
+			isa = PBXGroup;
+			children = (
+				G00000020000000000000002 /* Sincronia */,
+				G00000030000000000000003 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		G00000020000000000000002 /* Sincronia */ = {
+			isa = PBXGroup;
+			children = (
+				F10000010000000000000001 /* SincroniaApp.swift */,
+				F10000020000000000000002 /* ContentView.swift */,
+				F10000030000000000000003 /* RedcumbreService.swift */,
+				F10000040000000000000004 /* SincroniaBHEService.swift */,
+				F10000050000000000000005 /* SIIEmisorLocalView.swift */,
+				F10000060000000000000006 /* SincroniaStoreManager.swift */,
+				F10000070000000000000007 /* SincroniaDataPortability.swift */,
+				F10000080000000000000008 /* SincroniaCloudSync.swift */,
+				F10000090000000000000009 /* SincroniaCalendarSync.swift */,
+				F10000100000000000000010 /* SincroniaThemeAndAnalytics.swift */,
+				F10000110000000000000011 /* SincroniaBookingView.swift */,
+				F10000120000000000000012 /* SincroniaOnboardingView.swift */,
+				F20000010000000000000001 /* Assets.xcassets */,
+				F30000010000000000000001 /* Info.plist */,
+				F30000020000000000000002 /* Sincronia.entitlements */,
+				F20000020000000000000002 /* PrivacyInfo.xcprivacy */,
+				F30000030000000000000003 /* SincroniaProducts.storekit */,
+			);
+			path = Sincronia;
+			sourceTree = "<group>";
+		};
+		G00000030000000000000003 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				A00000010000000000000001 /* Sincronia.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		T10000010000000000000001 /* Sincronia */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C20000010000000000000001 /* Build configuration list for PBXNativeTarget "Sincronia" */;
+			buildPhases = (
+				S10000010000000000000001 /* Sources */,
+				D10000010000000000000001 /* Frameworks */,
+				R10000010000000000000001 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Sincronia;
+			productName = Sincronia;
+			productReference = A00000010000000000000001 /* Sincronia.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		P10000010000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2720;
+				LastUpgradeCheck = 2720;
+				TargetAttributes = {
+					T10000010000000000000001 = {
+						CreatedOnToolsVersion = 27.2;
+					};
+				};
+			};
+			buildConfigurationList = C10000010000000000000001 /* Build configuration list for PBXProject "Sincronia" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = es;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				es,
+				Base,
+			);
+			mainGroup = G00000010000000000000001;
+			productRefGroup = G00000030000000000000003 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				T10000010000000000000001 /* Sincronia */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		R10000010000000000000001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B20000010000000000000001 /* Assets.xcassets in Resources */,
+				B20000020000000000000002 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		S10000010000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B10000010000000000000001 /* SincroniaApp.swift in Sources */,
+				B10000020000000000000002 /* ContentView.swift in Sources */,
+				B10000030000000000000003 /* RedcumbreService.swift in Sources */,
+				B10000040000000000000004 /* SincroniaBHEService.swift in Sources */,
+				B10000050000000000000005 /* SIIEmisorLocalView.swift in Sources */,
+				B10000060000000000000006 /* SincroniaStoreManager.swift in Sources */,
+				B10000070000000000000007 /* SincroniaDataPortability.swift in Sources */,
+				B10000080000000000000008 /* SincroniaCloudSync.swift in Sources */,
+				B10000090000000000000009 /* SincroniaCalendarSync.swift in Sources */,
+				B10000100000000000000010 /* SincroniaThemeAndAnalytics.swift in Sources */,
+				B10000110000000000000011 /* SincroniaBookingView.swift in Sources */,
+				B10000120000000000000012 /* SincroniaOnboardingView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		C10000020000000000000002 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		C10000030000000000000003 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		C20000020000000000000002 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = NO;
+				CODE_SIGN_ENTITLEMENTS = Sincronia/Sincronia.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 18;
+				DEVELOPMENT_TEAM = ZPQ6SYX8AH;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Sincronia/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Sincronía";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.3;
+				PRODUCT_BUNDLE_IDENTIFIER = com.felipe.consulta360;
+				PRODUCT_NAME = Sincronia;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_BARE_SLASH_REGEX_LITERALS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		C20000030000000000000003 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = NO;
+				CODE_SIGN_ENTITLEMENTS = Sincronia/Sincronia.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 18;
+				DEVELOPMENT_TEAM = ZPQ6SYX8AH;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Sincronia/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Sincronía";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.3;
+				PRODUCT_BUNDLE_IDENTIFIER = com.felipe.consulta360;
+				PRODUCT_NAME = Sincronia;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_BARE_SLASH_REGEX_LITERALS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		C10000010000000000000001 /* Build configuration list for PBXProject "Sincronia" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C10000020000000000000002 /* Debug */,
+				C10000030000000000000003 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		C20000010000000000000001 /* Build configuration list for PBXNativeTarget "Sincronia" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C20000020000000000000002 /* Debug */,
+				C20000030000000000000003 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = P10000010000000000000001 /* Project object */;
+}

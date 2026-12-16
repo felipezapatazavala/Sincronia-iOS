@@ -1,0 +1,178 @@
+{
+  "identifier" : "A1B2C3D4-E5F6-4789-9012-3456789ABCDE",
+  "nonRenewingSubscriptions" : [
+
+  ],
+  "products" : [
+
+  ],
+  "settings" : {
+    "_applicationInternalID" : "6700000001",
+    "_developerTeamID" : "ZPQ6SYX8AH",
+    "_failTransactionsEnabled" : false,
+    "_locale" : "es_CL",
+    "_storefront" : "CHL",
+    "_storeKitErrors" : [
+      {
+        "current" : null,
+        "enabled" : false,
+        "name" : "Load Products"
+      },
+      {
+        "current" : null,
+        "enabled" : false,
+        "name" : "Purchase"
+      },
+      {
+        "current" : null,
+        "enabled" : false,
+        "name" : "Verification"
+      },
+      {
+        "current" : null,
+        "enabled" : false,
+        "name" : "App Store Sync"
+      },
+      {
+        "current" : null,
+        "enabled" : false,
+        "name" : "Subscription Status"
+      },
+      {
+        "current" : null,
+        "enabled" : false,
+        "name" : "App Transaction"
+      },
+      {
+        "current" : null,
+        "enabled" : false,
+        "name" : "Manage Subscriptions Sheet"
+      },
+      {
+        "current" : null,
+        "enabled" : false,
+        "name" : "Refund Request Sheet"
+      },
+      {
+        "current" : null,
+        "enabled" : false,
+        "name" : "Offer Code Redeem Sheet"
+      }
+    ]
+  },
+  "subscriptionGroups" : [
+    {
+      "id" : "21500001",
+      "localizations" : [
+        {
+          "description" : "Acceso ilimitado a boletas SII, anulación directa, envío automático por correo y analítica semanal.",
+          "displayName" : "Sincronía PRO",
+          "locale" : "es_CL"
+        }
+      ],
+      "name" : "SincroniaPRO",
+      "subscriptions" : [
+        {
+          "adHocOffers" : [
+
+          ],
+          "codeOffers" : [
+
+          ],
+          "displayPrice" : "149990",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "6700000101",
+          "introductoryOffer" : null,
+          "localizations" : [
+            {
+              "description" : "Pagas 10 meses y tienes 12 de Sincronía PRO sin límites.",
+              "displayName" : "Sincronía PRO Anual",
+              "locale" : "es_CL"
+            }
+          ],
+          "productID" : "com.felipe.consulta360.pro.anual",
+          "recurringSubscriptionPeriod" : "P1Y",
+          "referenceName" : "Sincronia PRO Anual",
+          "subscriptionGroupID" : "21500001",
+          "type" : "RecurringSubscription",
+          "winBackOffers" : [
+
+          ]
+        },
+        {
+          "adHocOffers" : [
+
+          ],
+          "codeOffers" : [
+
+          ],
+          "displayPrice" : "74990",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "6700000103",
+          "introductoryOffer" : {
+            "displayPrice" : "54990",
+            "internalID" : "6700000203",
+            "numberOfPeriods" : 1,
+            "paymentMode" : "payUpFront",
+            "subscriptionPeriod" : "P6M"
+          },
+          "localizations" : [
+            {
+              "description" : "6 meses de Sincronía PRO ($9.165/mes en oferta inicial de $54.990, luego $74.990 / 6 meses).",
+              "displayName" : "Sincronía PRO 6 Meses",
+              "locale" : "es_CL"
+            }
+          ],
+          "productID" : "com.felipe.consulta360.pro.semestral",
+          "recurringSubscriptionPeriod" : "P6M",
+          "referenceName" : "Sincronia PRO Semestral",
+          "subscriptionGroupID" : "21500001",
+          "type" : "RecurringSubscription",
+          "winBackOffers" : [
+
+          ]
+        },
+        {
+          "adHocOffers" : [
+
+          ],
+          "codeOffers" : [
+
+          ],
+          "displayPrice" : "14990",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "6700000102",
+          "introductoryOffer" : {
+            "displayPrice" : "9990",
+            "internalID" : "6700000202",
+            "numberOfPeriods" : 6,
+            "paymentMode" : "payAsYouGo",
+            "subscriptionPeriod" : "P1M"
+          },
+          "localizations" : [
+            {
+              "description" : "Primeros 6 meses a $9.990/mes y luego $14.990/mes.",
+              "displayName" : "Sincronía PRO Mensual",
+              "locale" : "es_CL"
+            }
+          ],
+          "productID" : "com.felipe.consulta360.pro.mensual",
+          "recurringSubscriptionPeriod" : "P1M",
+          "referenceName" : "Sincronia PRO Mensual",
+          "subscriptionGroupID" : "21500001",
+          "type" : "RecurringSubscription",
+          "winBackOffers" : [
+
+          ]
+        }
+      ]
+    }
+  ],
+  "version" : {
+    "major" : 4,
+    "minor" : 0
+  }
+}

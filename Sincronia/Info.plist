@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>googlegmail</string>
+		<string>whatsapp</string>
+	</array>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Sincronía accede a tu fototeca únicamente para elegir una foto de perfil para tu consulta clínica.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Sincronía accede a tu calendario de Apple para sincronizar tus citas clínicas y mostrar tus horarios ocupados en la agenda.</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>Sincronía sincroniza tus citas clínicas y bloqueos horarios con tu calendario de Apple.</string>
+	<key>SincroniaCloudKitHabilitado</key>
+	<true/>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>remote-notification</string>
+	</array>
+</dict>
+</plist>

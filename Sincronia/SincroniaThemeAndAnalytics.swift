@@ -1,0 +1,515 @@
+import SwiftUI
+
+// MARK: - Preferencia de Apariencia (Modo Claro / Oscuro / Automático)
+
+enum AparienciaApp: String, CaseIterable, Identifiable {
+    case system = "system"
+    case light = "light"
+    case dark = "dark"
+
+    static let defaultsKey = "apariencia_app"
+
+    var id: String { rawValue }
+
+    var titulo: String {
+        switch self {
+        case .system: return "Automático"
+        case .light: return "Claro"
+        case .dark: return "Oscuro"
+        }
+    }
+
+    var descripcion: String {
+        switch self {
+        case .system: return "Sigue el ajuste de tu iPhone"
+        case .light: return "Siempre claro"
+        case .dark: return "Siempre oscuro"
+        }
+    }
+
+    var icono: String {
+        switch self {
+        case .system: return "circle.lefthalf.filled"
+        case .light: return "sun.max.fill"
+        case .dark: return "moon.stars.fill"
+        }
+    }
+
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+}
+
+// MARK: - Configuración y Caché Local de Capacidad Clínica & Analítica
+
+enum AnaliticaConfigStorage {
+    static let keyMetaHorasSemanales = "analitica_meta_horas_semanales"
+    static let defaultMetaHorasSemanales: Double = 30.0
+
+    static var metaHorasSemanales: Double {
+        get {
+            let val = UserDefaults.standard.double(forKey: keyMetaHorasSemanales)
+            return val > 0 ? val : defaultMetaHorasSemanales
+        }
+        set {
+            let clamped = min(max(newValue, 1.0), 120.0)
+            UserDefaults.standard.set(clamped, forKey: keyMetaHorasSemanales)
+        }
+    }
+}
+
+// MARK: - Motor de Cálculo para Analítica Clínica y Toma de Decisiones
+
+enum FuenteHorasDisponibles: Equatable {
+    case agendaPublica(horasSemanalesReferencia: Double)
+    case metaManual(horasSemanales: Double)
+
+    var descripcionCorta: String {
+        switch self {
+        case .agendaPublica(let h):
+            return "Base: Agenda Pública (\(AnaliticaClinicaCalculator.formatearHoras(h)) h/sem)"
+        case .metaManual(let h):
+            return "Base: Meta manual (\(AnaliticaClinicaCalculator.formatearHoras(h)) h/sem)"
+        }
+    }
+}
+
+enum AnaliticaInsightAccion: Equatable {
+    case regularizarCitasPasadas
+    case verPorCobrar
+    case configurarAgenda
+    case compartirBooking
+}
+
+struct AnaliticaInsight: Identifiable {
+    let id = UUID()
+    let titulo: String
+    let detalle: String
+    let icono: String
+    let color: Color
+    var accion: AnaliticaInsightAccion? = nil
+    var etiquetaAccion: String? = nil
+}
+
+struct ResumenAnaliticaClinica {
+    let sesionesRealizadas: Int
+    let sesionesAgendadas: Int
+    let sesionesInasistencia: Int
+    let sesionesCanceladas: Int
+    let citasPasadasSinCerrar: Int
+    let horasRealizadas: Double
+    let horasAgendadas: Double
+    let horasDisponiblesHastaHoy: Double
+    let horasDisponiblesPeriodoTotal: Double
+    let ocupacionEfectivaPct: Double
+    let ocupacionComprometidaPct: Double
+    let esPeriodoFuturoSinRealizadas: Bool
+    let tasaCancelacionPct: Double
+    let fuenteHoras: FuenteHorasDisponibles
+    let promedioBrutoPorCobro: Int
+    let promedioLiquidoPorCobro: Int
+    let cobrosCount: Int
+    let montoDeudaEfectiva: Int
+    let sesionesDeudaEfectiva: Int
+    let montoProyectadoAgendadas: Int
+    let sesionesProyectadasAgendadas: Int
+    let montoPasadasSinConfirmarGlobal: Int
+    let sesionesPasadasSinConfirmarGlobal: Int
+    let insights: [AnaliticaInsight]
+}
+
+enum AnaliticaClinicaCalculator {
+    private static let calendarioChile: Calendar = {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "America/Santiago") ?? .current
+        cal.firstWeekday = 2
+        return cal
+    }()
+
+    static func formatearHoras(_ horas: Double) -> String {
+        let redondeado = (horas * 10.0).rounded() / 10.0
+        if abs(redondeado - redondeado.rounded()) < 0.05 {
+            return String(Int(redondeado.rounded()))
+        }
+        return String(format: "%.1f", redondeado).replacingOccurrences(of: ".", with: ",")
+    }
+
+    static func formatearPorcentaje(_ pct: Double) -> String {
+        let clamped = max(0.0, pct)
+        return String(format: "%.1f", clamped).replacingOccurrences(of: ".", with: ",") + "%"
+    }
+
+    static func parsearHoraAMinutos(_ hhmm: String) -> Int? {
+        let partes = hhmm.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: ":")
+        guard partes.count == 2,
+              let h = Int(partes[0]),
+              let m = Int(partes[1]),
+              (0...24).contains(h),
+              (0...59).contains(m) else {
+            return nil
+        }
+        if h == 24 && m > 0 { return nil }
+        let total = h * 60 + m
+        // En Agenda Pública 23:59 representa todo el día (1440 min).
+        return (h == 23 && m == 59) ? 1440 : total
+    }
+
+    static func minutosSemanales(de schedule: [String: [WebBookingTimeWindowDTO]]) -> Int {
+        var total = 0
+        for (_, ventanas) in schedule {
+            let intervalos = ventanas.compactMap { v -> (Int, Int)? in
+                guard let ini = parsearHoraAMinutos(v.start),
+                      let fin = parsearHoraAMinutos(v.end),
+                      fin > ini else { return nil }
+                return (ini, fin)
+            }.sorted { $0.0 < $1.0 }
+            var previoFin = -1
+            for (ini, fin) in intervalos {
+                let s = max(ini, previoFin)
+                if fin > s {
+                    total += (fin - s)
+                    previoFin = fin
+                }
+            }
+        }
+        return total
+    }
+
+    private struct IntervaloDia {
+        let start: Date
+        let end: Date
+    }
+
+    static func calcular(
+        citas: [Cita],
+        pagos: [Pago],
+        pacientes: [Paciente],
+        bloqueos: [BloqueoAgenda],
+        inicioPeriodo: Date,
+        finExclusivoPeriodo: Date,
+        horarioSemanalAgendaPublica: [String: [WebBookingTimeWindowDTO]]?,
+        metaSemanalManual: Double,
+        ahora: Date = Date()
+    ) -> ResumenAnaliticaClinica {
+        let cal = calendarioChile
+
+        let citasPeriodo = citas.filter { $0.fecha >= inicioPeriodo && $0.fecha < finExclusivoPeriodo }
+        let realizadas = citasPeriodo.filter { $0.estado == .realizada }
+        let agendadas = citasPeriodo.filter { $0.estado == .agendada }
+        let inasistencias = citasPeriodo.filter { $0.estado == .inasistencia }
+        let canceladas = citasPeriodo.filter { $0.estado == .cancelada }
+        let pasadasSinCerrar = agendadas.filter { $0.fecha < ahora }.count
+
+        let horasRealizadas = Double(realizadas.reduce(0) { $0 + max(0, $1.duracion) }) / 60.0
+        let horasAgendadas = Double(agendadas.reduce(0) { $0 + max(0, $1.duracion) }) / 60.0
+
+        let cerradasCount = realizadas.count + inasistencias.count + canceladas.count
+        let tasaCancelacionPct = cerradasCount > 0
+            ? (Double(canceladas.count + inasistencias.count) / Double(cerradasCount)) * 100.0
+            : 0.0
+
+        // Determinar fuente híbrida de capacidad semanal
+        let minutosAgenda = horarioSemanalAgendaPublica.map { minutosSemanales(de: $0) } ?? 0
+        let usaAgendaPublica = minutosAgenda > 0
+        let metaSegura = min(max(metaSemanalManual, 1.0), 120.0)
+        let fuenteHoras: FuenteHorasDisponibles = usaAgendaPublica
+            ? .agendaPublica(horasSemanalesReferencia: Double(minutosAgenda) / 60.0)
+            : .metaManual(horasSemanales: metaSegura)
+
+        let finDeHoy = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: ahora)) ?? ahora
+        let corteHastaHoy: Date
+        if finExclusivoPeriodo <= inicioPeriodo {
+            corteHastaHoy = inicioPeriodo
+        } else if finExclusivoPeriodo <= finDeHoy {
+            corteHastaHoy = finExclusivoPeriodo
+        } else if inicioPeriodo >= finDeHoy {
+            corteHastaHoy = inicioPeriodo
+        } else {
+            corteHastaHoy = min(finExclusivoPeriodo, finDeHoy)
+        }
+
+        // Construir intervalos de bloqueos fusionados para evitar restar solapes duplicados
+        let bloquesEnRango: [IntervaloDia] = bloqueos.compactMap { b in
+            let bIni = max(b.fechaInicio, inicioPeriodo)
+            let bFin = min(b.fechaInicio.addingTimeInterval(TimeInterval(max(0, b.duracionMinutos) * 60)), finExclusivoPeriodo)
+            guard bFin > bIni else { return nil }
+            return IntervaloDia(start: bIni, end: bFin)
+        }.sorted { $0.start < $1.start }
+
+        var bloquesFusionados: [IntervaloDia] = []
+        for item in bloquesEnRango {
+            if let last = bloquesFusionados.last, item.start <= last.end {
+                bloquesFusionados[bloquesFusionados.count - 1] = IntervaloDia(
+                    start: last.start,
+                    end: max(last.end, item.end)
+                )
+            } else {
+                bloquesFusionados.append(item)
+            }
+        }
+
+        // Iterar día a día para sumar minutos disponibles (hasta hoy y total período) descontando bloqueos
+        let minutosDiariosManual = Int(((metaSegura / 5.0) * 60.0).rounded())
+        var minDispHastaHoy = 0.0
+        var minDispTotal = 0.0
+
+        var cursorDia = cal.startOfDay(for: inicioPeriodo)
+        while cursorDia < finExclusivoPeriodo {
+            let siguienteDia = cal.date(byAdding: .day, value: 1, to: cursorDia) ?? cursorDia.addingTimeInterval(86400)
+            let weekdayISO = ((cal.component(.weekday, from: cursorDia) - 2 + 7) % 7) + 1 // 1=Lun..7=Dom
+            let key = String(weekdayISO)
+
+            let ventanasDia: [(Int, Int)]
+            if usaAgendaPublica, let schedule = horarioSemanalAgendaPublica {
+                ventanasDia = (schedule[key] ?? []).compactMap { v in
+                    guard let s = parsearHoraAMinutos(v.start),
+                          let e = parsearHoraAMinutos(v.end),
+                          e > s else { return nil }
+                    return (s, e)
+                }
+            } else {
+                // Distribución estándar Lun-Vie para la meta manual semanal
+                if (1...5).contains(weekdayISO) && minutosDiariosManual > 0 {
+                    let inicioMin = 9 * 60
+                    let finMin = min(1440, inicioMin + minutosDiariosManual)
+                    ventanasDia = [(inicioMin, finMin)]
+                } else {
+                    ventanasDia = []
+                }
+            }
+
+            // Fusionar ventanas del mismo día antes de cruzar con el rango y bloqueos
+            var ventanasLimpias: [(Int, Int)] = []
+            for (s, e) in ventanasDia.sorted(by: { $0.0 < $1.0 }) {
+                if let last = ventanasLimpias.last, s <= last.1 {
+                    ventanasLimpias[ventanasLimpias.count - 1] = (last.0, max(last.1, e))
+                } else {
+                    ventanasLimpias.append((s, e))
+                }
+            }
+
+            for (mIni, mFin) in ventanasLimpias {
+                let winIni = cursorDia.addingTimeInterval(TimeInterval(mIni * 60))
+                let winFin = cursorDia.addingTimeInterval(TimeInterval(mFin * 60))
+
+                let segIniTotal = max(winIni, inicioPeriodo)
+                let segFinTotal = min(winFin, finExclusivoPeriodo)
+                if segFinTotal > segIniTotal {
+                    minDispTotal += minutosNetos(segmento: IntervaloDia(start: segIniTotal, end: segFinTotal), bloqueos: bloquesFusionados)
+                }
+
+                let segIniHastaHoy = max(winIni, inicioPeriodo)
+                let segFinHastaHoy = min(winFin, corteHastaHoy)
+                if segFinHastaHoy > segIniHastaHoy {
+                    minDispHastaHoy += minutosNetos(segmento: IntervaloDia(start: segIniHastaHoy, end: segFinHastaHoy), bloqueos: bloquesFusionados)
+                }
+            }
+
+            cursorDia = siguienteDia
+        }
+
+        let horasDispTotal = minDispTotal / 60.0
+        let horasDispHastaHoy = minDispHastaHoy / 60.0
+        let esPeriodoFuturo = horasDispHastaHoy <= 0.01 && horasDispTotal > 0.01
+
+        let ocupacionEfectivaPct: Double
+        if esPeriodoFuturo {
+            ocupacionEfectivaPct = horasDispTotal > 0 ? ((horasRealizadas + horasAgendadas) / horasDispTotal) * 100.0 : 0.0
+        } else if horasDispHastaHoy > 0 {
+            ocupacionEfectivaPct = (horasRealizadas / horasDispHastaHoy) * 100.0
+        } else {
+            ocupacionEfectivaPct = 0.0
+        }
+
+        let ocupacionComprometidaPct = horasDispTotal > 0
+            ? ((horasRealizadas + horasAgendadas) / horasDispTotal) * 100.0
+            : 0.0
+
+        // Métricas financieras del periodo
+        let pagosPeriodo = pagos.filter { $0.fecha >= inicioPeriodo && $0.fecha < finExclusivoPeriodo }
+        let totalBruto = pagosPeriodo.reduce(0) { $0 + $1.desgloseTributario.bruto }
+        let totalLiquido = pagosPeriodo.reduce(0) { $0 + $1.desgloseTributario.liquido }
+        let promedioBruto = pagosPeriodo.isEmpty ? 0 : totalBruto / pagosPeriodo.count
+        let promedioLiquido = pagosPeriodo.isEmpty ? 0 : totalLiquido / pagosPeriodo.count
+
+        // Clasificación financiera estricta:
+        // - Agendada y futura (sin pago) -> Ingreso proyectado
+        // - Fecha pasada sin confirmar (sigue Agendada en el pasado, sin pago) -> Atención pendiente de regularización
+        // - Realizada y no pagada (o inasistencia con cobro acordado) -> Deuda efectiva
+        // - Inasistencia sin cobro / Cancelada -> Sin ingreso (salvo que exista Pago acordado)
+        let idsPagados = Set(pagos.compactMap { $0.citaID })
+        let mapaPacientes = Dictionary(pacientes.map { ($0.id, $0) }, uniquingKeysWith: { actual, _ in actual })
+        var montoDeudaEfectiva = 0
+        var sesionesDeudaEfectiva = 0
+        var montoProyectadoAgendadas = 0
+        var sesionesProyectadasAgendadas = 0
+        var montoPasadasSinConfirmarGlobal = 0
+        var sesionesPasadasSinConfirmarGlobal = 0
+
+        for cita in citas where !idsPagados.contains(cita.id) {
+            let valor = mapaPacientes[cita.pacienteID]?.valorSesion ?? 35000
+            if cita.estado == .realizada || (cita.estado == .inasistencia && cita.cobrarInasistencia) {
+                sesionesDeudaEfectiva += 1
+                montoDeudaEfectiva += valor
+            } else if cita.estado == .agendada {
+                if cita.fecha >= ahora {
+                    sesionesProyectadasAgendadas += 1
+                    montoProyectadoAgendadas += valor
+                } else {
+                    sesionesPasadasSinConfirmarGlobal += 1
+                    montoPasadasSinConfirmarGlobal += valor
+                }
+            }
+        }
+
+        // Generar lecturas accionables para la toma de decisiones
+        var insights: [AnaliticaInsight] = []
+        if sesionesPasadasSinConfirmarGlobal > 0 || pasadasSinCerrar > 0 {
+            let cant = max(pasadasSinCerrar, sesionesPasadasSinConfirmarGlobal)
+            insights.append(
+                AnaliticaInsight(
+                    titulo: "\(cant) cita(s) pasada(s) sin confirmar",
+                    detalle: "Regularízalas aquí como Realizadas, Inasistencia o Canceladas para no distorsionar tus proyecciones futuras y reflejar tu deuda real.",
+                    icono: "clock.badge.questionmark",
+                    color: TemaSalud.advertencia,
+                    accion: .regularizarCitasPasadas,
+                    etiquetaAccion: "Regularizar ahora"
+                )
+            )
+        }
+        if sesionesDeudaEfectiva > 0 {
+            insights.append(
+                AnaliticaInsight(
+                    titulo: "Deuda efectiva pendiente: \(formatearPesos(montoDeudaEfectiva))",
+                    detalle: "Corresponde a \(sesionesDeudaEfectiva) sesión(es) ya realizadas sin pago. Gestiona su cobro directo.",
+                    icono: "exclamationmark.circle.fill",
+                    color: TemaSalud.advertencia,
+                    accion: .verPorCobrar,
+                    etiquetaAccion: "Ir a Cobros"
+                )
+            )
+        }
+        if cerradasCount >= 3 && tasaCancelacionPct >= 15.0 {
+            insights.append(
+                AnaliticaInsight(
+                    titulo: "Inasistencia y cancelaciones en \(formatearPorcentaje(tasaCancelacionPct))",
+                    detalle: "Activa recordatorios automáticos 24 hrs antes y fija ventana de aviso en tu Sitio Personal de Reservas.",
+                    icono: "person.fill.xmark",
+                    color: TemaSalud.alerta,
+                    accion: .configurarAgenda,
+                    etiquetaAccion: "Configurar avisos"
+                )
+            )
+        }
+        if !esPeriodoFuturo && horasDispHastaHoy >= 4.0 {
+            if ocupacionEfectivaPct >= 85.0 {
+                insights.append(
+                    AnaliticaInsight(
+                        titulo: "Alta demanda clínica (\(formatearPorcentaje(ocupacionEfectivaPct)))",
+                        detalle: "Tu agenda está cerca de su capacidad máxima. Podrías habilitar nuevos bloques horarios o evaluar tu arancel promedio.",
+                        icono: "flame.fill",
+                        color: TemaSalud.exito
+                    )
+                )
+            } else if ocupacionEfectivaPct < 45.0 && (realizadas.count + agendadas.count) > 0 {
+                insights.append(
+                    AnaliticaInsight(
+                        titulo: "Capacidad disponible para crecer (\(formatearPorcentaje(ocupacionEfectivaPct)) ocupada)",
+                        detalle: "Comparte el enlace de tu Sitio Personal de Reservas para llenar tus horas libres sin coordinación manual.",
+                        icono: "calendar.badge.plus",
+                        color: TemaSalud.primario,
+                        accion: .compartirBooking,
+                        etiquetaAccion: "Abrir Sitio de Reservas"
+                    )
+                )
+            }
+        }
+
+        return ResumenAnaliticaClinica(
+            sesionesRealizadas: realizadas.count,
+            sesionesAgendadas: agendadas.count,
+            sesionesInasistencia: inasistencias.count,
+            sesionesCanceladas: canceladas.count,
+            citasPasadasSinCerrar: pasadasSinCerrar,
+            horasRealizadas: horasRealizadas,
+            horasAgendadas: horasAgendadas,
+            horasDisponiblesHastaHoy: horasDispHastaHoy,
+            horasDisponiblesPeriodoTotal: horasDispTotal,
+            ocupacionEfectivaPct: ocupacionEfectivaPct,
+            ocupacionComprometidaPct: ocupacionComprometidaPct,
+            esPeriodoFuturoSinRealizadas: esPeriodoFuturo,
+            tasaCancelacionPct: tasaCancelacionPct,
+            fuenteHoras: fuenteHoras,
+            promedioBrutoPorCobro: promedioBruto,
+            promedioLiquidoPorCobro: promedioLiquido,
+            cobrosCount: pagosPeriodo.count,
+            montoDeudaEfectiva: montoDeudaEfectiva,
+            sesionesDeudaEfectiva: sesionesDeudaEfectiva,
+            montoProyectadoAgendadas: montoProyectadoAgendadas,
+            sesionesProyectadasAgendadas: sesionesProyectadasAgendadas,
+            montoPasadasSinConfirmarGlobal: montoPasadasSinConfirmarGlobal,
+            sesionesPasadasSinConfirmarGlobal: sesionesPasadasSinConfirmarGlobal,
+            insights: Array(insights.prefix(3))
+        )
+    }
+
+    private static func minutosNetos(segmento: IntervaloDia, bloqueos: [IntervaloDia]) -> Double {
+        var descontado = 0.0
+        for b in bloqueos {
+            if b.end <= segmento.start { continue }
+            if b.start >= segmento.end { break }
+            let overlapIni = max(segmento.start, b.start)
+            let overlapFin = min(segmento.end, b.end)
+            if overlapFin > overlapIni {
+                descontado += overlapFin.timeIntervalSince(overlapIni) / 60.0
+            }
+        }
+        let total = segmento.end.timeIntervalSince(segmento.start) / 60.0
+        return max(0.0, total - descontado)
+    }
+}
+
+// MARK: - Componentes Reutilizables Accesibles (Dynamic Type Friendly)
+
+struct SincroniaPillBadge: View {
+    let texto: String
+    var icono: String? = nil
+    var color: Color = TemaSalud.primario
+    var rellenoSolido: Bool = false
+
+    var body: some View {
+        HStack(spacing: 5) {
+            if let icono {
+                Image(systemName: icono)
+                    .font(.footnote.weight(.semibold))
+            }
+            Text(texto)
+                .font(.footnote.weight(.bold))
+        }
+        .foregroundStyle(rellenoSolido ? Color.white : color)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(rellenoSolido ? color : color.opacity(0.14))
+        .clipShape(Capsule())
+        .lineLimit(2)
+        .minimumScaleFactor(0.85)
+    }
+}
+
+struct SincroniaSeccionCard<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            content()
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(TemaSalud.tarjeta)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+}
