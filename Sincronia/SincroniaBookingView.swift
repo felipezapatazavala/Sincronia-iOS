@@ -210,7 +210,7 @@ struct SincroniaBookingConfigView: View {
     @State private var metaHorasLocal: Double = AnaliticaConfigStorage.metaHorasSemanales
 
     private let zonasHorarias: [(id: String, nombre: String)] = [
-        ("America/Santiago", "Chile Continental (America/Santiago)"),
+        ("America/Santiago", "Hora de Chile continental"),
         ("America/Argentina/Buenos_Aires", "Argentina (Buenos Aires)"),
         ("America/Bogota", "Colombia (Bogotá)"),
         ("America/Lima", "Perú (Lima)"),

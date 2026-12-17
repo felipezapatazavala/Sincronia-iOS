@@ -16,9 +16,9 @@ enum SincroniaCalendarPrivacyMode: String, CaseIterable, Identifiable, Codable {
 
     var titulo: String {
         switch self {
-        case .detailed: return "Detallado (Nombre y modalidad)"
-        case .initials: return "Discreto (Iniciales y modalidad)"
-        case .privateOnly: return "Privado (Hora reservada)"
+        case .detailed: return "Mostrar nombres completos"
+        case .initials: return "Ocultar nombres (solo iniciales)"
+        case .privateOnly: return "Ocultar nombres (solo horario ocupado)"
         }
     }
 
@@ -1004,18 +1004,18 @@ struct SincroniaConfiguracionCalendariosView: View {
                 } else if let status = calendarManager.cloudStatus {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Google Calendar (Tiempo Real)")
+                            Text("Google Calendar")
                                 .font(.subheadline.bold())
-                            Text(status.googleConnected ? "Conectado: \(status.googleEmail)" : "No conectado")
+                            Text(status.googleConnected ? "Conectado: \(status.googleEmail)" : (status.googleCalendarConfigured ? "Aún no conectado" : "Requiere configuración"))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Text(status.googleConnected ? "Conectado" : (status.googleCalendarConfigured ? "Listo" : "Configurar Servidor"))
+                        Text(status.googleConnected ? "Conectado" : "Desconectado")
                             .font(.caption2.bold())
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
-                            .background((status.googleConnected ? TemaSalud.exito : TemaSalud.advertencia).opacity(0.14))
+                            .background((status.googleConnected ? TemaSalud.exito : Color.secondary).opacity(0.14))
                             .foregroundStyle(status.googleConnected ? TemaSalud.exito : TemaSalud.advertencia)
                             .clipShape(Capsule())
                     }

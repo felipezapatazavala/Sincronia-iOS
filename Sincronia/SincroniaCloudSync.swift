@@ -1014,7 +1014,15 @@ final class SincroniaCloudManager: ObservableObject {
             ultimaSincronizacion = ahoraDate
             UserDefaults.standard.set(ahoraDate.timeIntervalSince1970, forKey: Keys.lastSyncDate)
             ultimoError = nil
-            ultimoResumen = "Sincronizado: \(res.patients.count) paciente(s), \(res.appointments.count) cita(s) y \(res.payments.count) cobro(s)."
+            let hayCambiosDelta = !res.patients.isEmpty || !res.appointments.isEmpty || !res.payments.isEmpty
+            if hayCambiosDelta {
+                let p = SincroniaFormato.plural(res.patients.count, "paciente", "pacientes")
+                let c = SincroniaFormato.plural(res.appointments.count, "sesión", "sesiones")
+                let g = SincroniaFormato.plural(res.payments.count, "pago", "pagos")
+                ultimoResumen = "Últimos cambios sincronizados: \(p), \(c) y \(g)."
+            } else {
+                ultimoResumen = "Tu consulta está sincronizada y al día."
+            }
             Task { @MainActor [weak self] in
                 await self?.refrescarAgendaPublicaSilencioso()
             }

@@ -327,6 +327,28 @@ final class SincroniaStoreManager: ObservableObject {
         }
     }
 
+    var planEfectivo: PlanEfectivoCuenta {
+        let diasTrial = SincroniaCloudManager.shared.esEnPruebaGratuita
+            ? SincroniaCloudManager.shared.diasRestantesPruebaGratuita
+            : nil
+        let cloudPlan = SincroniaCloudManager.shared.estaAutenticado
+            ? (SincroniaCloudManager.shared.esEnPruebaGratuita ? "trial" : SincroniaCloudManager.shared.planCuenta)
+            : nil
+        #if DEBUG
+        let simDebug = estaSimulandoProDebug
+        #else
+        let simDebug = false
+        #endif
+        return PlanEfectivoCuenta.resolver(
+            storeKitTienePro: storeKitTienePro,
+            planActivoID: planActivoID,
+            cloudPlanRaw: cloudPlan,
+            diasRestantesTrial: diasTrial,
+            demoActivo: demoModeProActivo || SincroniaDemoManager.shared.modoDemoActivo,
+            simulacionDebugActiva: simDebug
+        )
+    }
+
     func notificarCambioCupo() {
         revisionCupoBoletas &+= 1
     }

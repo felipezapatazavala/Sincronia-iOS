@@ -199,10 +199,10 @@ enum AnaliticaClinicaCalculator {
 
         let citasPeriodo = citas.filter { $0.fecha >= inicioPeriodo && $0.fecha < finExclusivoPeriodo }
         let realizadas = citasPeriodo.filter { $0.estado == .realizada }
-        let agendadas = citasPeriodo.filter { $0.estado == .agendada }
+        let agendadas = citasPeriodo.filter { SincroniaReglasSesion.esAgendadaVigente($0, ahora: ahora) }
         let inasistencias = citasPeriodo.filter { $0.estado == .inasistencia }
         let canceladas = citasPeriodo.filter { $0.estado == .cancelada }
-        let pasadasSinCerrar = agendadas.filter { $0.fecha < ahora }.count
+        let pasadasSinCerrar = citasPeriodo.filter { SincroniaReglasSesion.esPasadaSinConfirmar($0, ahora: ahora) }.count
 
         let horasRealizadas = Double(realizadas.reduce(0) { $0 + max(0, $1.duracion) }) / 60.0
         let horasAgendadas = Double(agendadas.reduce(0) { $0 + max(0, $1.duracion) }) / 60.0
@@ -331,18 +331,36 @@ enum AnaliticaClinicaCalculator {
 
         // Métricas financieras del periodo
         let pagosPeriodo = pagos.filter { $0.fecha >= inicioPeriodo && $0.fecha < finExclusivoPeriodo }
-        let totalBruto = pagosPeriodo.reduce(0) { $0 + $1.desgloseTributario.bruto }
-        let totalLiquido = pagosPeriodo.reduce(0) { $0 + $1.desgloseTributario.liquido }
-        let promedioBruto = pagosPeriodo.isEmpty ? 0 : totalBruto / pagosPeriodo.count
-        let promedioLiquido = pagosPeriodo.isEmpty ? 0 : totalLiquido / pagosPeriodo.count
+        _ = pagosPeriodo.count
+
+        // Promedio por sesión realizada consistente sobre la misma población (nunca divide anticipos entre 0 realizadas)
+        var pagosPorCita: [UUID: [Pago]] = [:]
+        for p in pagos {
+            if let cid = p.citaID {
+                pagosPorCita[cid, default: []].append(p)
+            }
+        }
+        let mapaPacientes = Dictionary(pacientes.map { ($0.id, $0) }, uniquingKeysWith: { actual, _ in actual })
+        var valorProducidoRealizadas = 0
+        for citaRealizada in realizadas {
+            let pac = mapaPacientes[citaRealizada.pacienteID]
+            let s = SincroniaReglasSesion.saldoCita(citaRealizada, pagosCita: pagosPorCita[citaRealizada.id] ?? [], paciente: pac)
+            valorProducidoRealizadas += (s.totalPagado + s.saldoPendiente)
+        }
+        let promedioBruto = realizadas.isEmpty ? 0 : valorProducidoRealizadas / realizadas.count
+        let promedioLiquido = realizadas.isEmpty
+            ? 0
+            : CalculadoraHonorarios.calcularDesglose(
+                desdeBruto: promedioBruto,
+                tipoDocumento: PerfilStorage.regimenActivo.tipoDocumentoAPI,
+                tipoRetencion: PerfilStorage.regimenActivo.tipoRetencionAPI
+            ).liquido
 
         // Clasificación financiera estricta:
-        // - Agendada y futura (sin pago) -> Ingreso proyectado
-        // - Fecha pasada sin confirmar (sigue Agendada en el pasado, sin pago) -> Atención pendiente de regularización
-        // - Realizada y no pagada (o inasistencia con cobro acordado) -> Deuda efectiva
-        // - Inasistencia sin cobro / Cancelada -> Sin ingreso (salvo que exista Pago acordado)
-        let idsPagados = Set(pagos.compactMap { $0.citaID })
-        let mapaPacientes = Dictionary(pacientes.map { ($0.id, $0) }, uniquingKeysWith: { actual, _ in actual })
+        // - Agendada vigente (futura/en curso sin pago) -> Ingreso previsto
+        // - Pasada sin confirmar (incluye pagadas y no pagadas) -> Atención pendiente de confirmación
+        // - Realizada o inasistencia con cobro acordado, con saldo pendiente > 0 -> Por cobrar
+        // - Inasistencia sin cobro / Cancelada -> Sin cobro pendiente
         var montoDeudaEfectiva = 0
         var sesionesDeudaEfectiva = 0
         var montoProyectadoAgendadas = 0
@@ -350,83 +368,74 @@ enum AnaliticaClinicaCalculator {
         var montoPasadasSinConfirmarGlobal = 0
         var sesionesPasadasSinConfirmarGlobal = 0
 
-        for cita in citas where !idsPagados.contains(cita.id) {
-            let valor = mapaPacientes[cita.pacienteID]?.valorSesion ?? 35000
-            if cita.estado == .realizada || (cita.estado == .inasistencia && cita.cobrarInasistencia) {
-                sesionesDeudaEfectiva += 1
-                montoDeudaEfectiva += valor
-            } else if cita.estado == .agendada {
-                if cita.fecha >= ahora {
-                    sesionesProyectadasAgendadas += 1
-                    montoProyectadoAgendadas += valor
-                } else {
-                    sesionesPasadasSinConfirmarGlobal += 1
-                    montoPasadasSinConfirmarGlobal += valor
+        for cita in citas {
+            let pac = mapaPacientes[cita.pacienteID]
+            let pagosCita = pagosPorCita[cita.id] ?? []
+            if cita.habilitaCobroYBoleta {
+                let saldo = SincroniaReglasSesion.saldoCita(cita, pagosCita: pagosCita, paciente: pac)
+                if saldo.saldoPendiente > 0 {
+                    sesionesDeudaEfectiva += 1
+                    montoDeudaEfectiva += saldo.saldoPendiente
                 }
+            } else if SincroniaReglasSesion.esPasadaSinConfirmar(cita, ahora: ahora) {
+                sesionesPasadasSinConfirmarGlobal += 1
+                if pagosCita.isEmpty {
+                    montoPasadasSinConfirmarGlobal += max(0, pac?.valorSesion ?? 35000)
+                }
+            } else if SincroniaReglasSesion.esAgendadaVigente(cita, ahora: ahora) && pagosCita.isEmpty {
+                sesionesProyectadasAgendadas += 1
+                montoProyectadoAgendadas += max(0, pac?.valorSesion ?? 35000)
             }
         }
 
-        // Generar lecturas accionables para la toma de decisiones
+        // Lecturas operativas limpias (sin tarjetas promocionales)
         var insights: [AnaliticaInsight] = []
         if sesionesPasadasSinConfirmarGlobal > 0 || pasadasSinCerrar > 0 {
             let cant = max(pasadasSinCerrar, sesionesPasadasSinConfirmarGlobal)
             insights.append(
                 AnaliticaInsight(
-                    titulo: "\(cant) cita(s) pasada(s) sin confirmar",
-                    detalle: "Regularízalas aquí como Realizadas, Inasistencia o Canceladas para no distorsionar tus proyecciones futuras y reflejar tu deuda real.",
+                    titulo: "\(SincroniaFormato.plural(cant, "sesión pasada por confirmar", "sesiones pasadas por confirmar"))",
+                    detalle: "Confirma si se realizaron, no asistieron o fueron canceladas para mantener al día tu agenda y tus boletas.",
                     icono: "clock.badge.questionmark",
                     color: TemaSalud.advertencia,
                     accion: .regularizarCitasPasadas,
-                    etiquetaAccion: "Regularizar ahora"
+                    etiquetaAccion: "Confirmar sesiones"
                 )
             )
         }
         if sesionesDeudaEfectiva > 0 {
             insights.append(
                 AnaliticaInsight(
-                    titulo: "Deuda efectiva pendiente: \(formatearPesos(montoDeudaEfectiva))",
-                    detalle: "Corresponde a \(sesionesDeudaEfectiva) sesión(es) ya realizadas sin pago. Gestiona su cobro directo.",
+                    titulo: "Por cobrar: \(SincroniaFormato.pesos(montoDeudaEfectiva))",
+                    detalle: "Corresponde a \(SincroniaFormato.plural(sesionesDeudaEfectiva, "sesión realizada con pago pendiente", "sesiones realizadas con pago pendiente")).",
                     icono: "exclamationmark.circle.fill",
                     color: TemaSalud.advertencia,
                     accion: .verPorCobrar,
-                    etiquetaAccion: "Ir a Cobros"
+                    etiquetaAccion: "Ir a Por cobrar"
                 )
             )
         }
         if cerradasCount >= 3 && tasaCancelacionPct >= 15.0 {
             insights.append(
                 AnaliticaInsight(
-                    titulo: "Inasistencia y cancelaciones en \(formatearPorcentaje(tasaCancelacionPct))",
-                    detalle: "Activa recordatorios automáticos 24 hrs antes y fija ventana de aviso en tu Sitio Personal de Reservas.",
+                    titulo: "Inasistencias y cancelaciones en \(formatearPorcentaje(tasaCancelacionPct))",
+                    detalle: "Puedes ajustar recordatorios o la ventana de aviso en tus opciones de Agenda online.",
                     icono: "person.fill.xmark",
                     color: TemaSalud.alerta,
                     accion: .configurarAgenda,
-                    etiquetaAccion: "Configurar avisos"
+                    etiquetaAccion: "Revisar avisos"
                 )
             )
         }
-        if !esPeriodoFuturo && horasDispHastaHoy >= 4.0 {
-            if ocupacionEfectivaPct >= 85.0 {
-                insights.append(
-                    AnaliticaInsight(
-                        titulo: "Alta demanda clínica (\(formatearPorcentaje(ocupacionEfectivaPct)))",
-                        detalle: "Tu agenda está cerca de su capacidad máxima. Podrías habilitar nuevos bloques horarios o evaluar tu arancel promedio.",
-                        icono: "flame.fill",
-                        color: TemaSalud.exito
-                    )
+        if !esPeriodoFuturo && horasDispHastaHoy >= 4.0 && ocupacionEfectivaPct >= 85.0 {
+            insights.append(
+                AnaliticaInsight(
+                    titulo: "Alta demanda clínica (\(formatearPorcentaje(ocupacionEfectivaPct)))",
+                    detalle: "Tu consulta se acerca a su capacidad semanal definida.",
+                    icono: "flame.fill",
+                    color: TemaSalud.exito
                 )
-            } else if ocupacionEfectivaPct < 45.0 && (realizadas.count + agendadas.count) > 0 {
-                insights.append(
-                    AnaliticaInsight(
-                        titulo: "Capacidad disponible para crecer (\(formatearPorcentaje(ocupacionEfectivaPct)) ocupada)",
-                        detalle: "Comparte el enlace de tu Sitio Personal de Reservas para llenar tus horas libres sin coordinación manual.",
-                        icono: "calendar.badge.plus",
-                        color: TemaSalud.primario,
-                        accion: .compartirBooking,
-                        etiquetaAccion: "Abrir Sitio de Reservas"
-                    )
-                )
-            }
+            )
         }
 
         return ResumenAnaliticaClinica(

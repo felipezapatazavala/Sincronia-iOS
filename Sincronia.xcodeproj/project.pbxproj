@@ -19,12 +19,30 @@
 		B10000100000000000000010 /* SincroniaThemeAndAnalytics.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000100000000000000010 /* SincroniaThemeAndAnalytics.swift */; };
 		B10000110000000000000011 /* SincroniaBookingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000110000000000000011 /* SincroniaBookingView.swift */; };
 		B10000120000000000000012 /* SincroniaOnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000120000000000000012 /* SincroniaOnboardingView.swift */; };
+		B10000130000000000000013 /* SincroniaDomain.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000130000000000000013 /* SincroniaDomain.swift */; };
+		B10000140000000000000014 /* SincroniaFinanzasViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000140000000000000014 /* SincroniaFinanzasViews.swift */; };
+		B10000150000000000000015 /* SincroniaInicioViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000150000000000000015 /* SincroniaInicioViews.swift */; };
+		B10000160000000000000016 /* SincroniaAgendaViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000160000000000000016 /* SincroniaAgendaViews.swift */; };
+		B10000170000000000000017 /* SincroniaPacientesViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000170000000000000017 /* SincroniaPacientesViews.swift */; };
+		B10000180000000000000018 /* SincroniaMiConsultaViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000180000000000000018 /* SincroniaMiConsultaViews.swift */; };
 		B20000010000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F20000010000000000000001 /* Assets.xcassets */; };
 		B20000020000000000000002 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = F20000020000000000000002 /* PrivacyInfo.xcprivacy */; };
+		B30000010000000000000001 /* SincroniaDomainTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F40000010000000000000001 /* SincroniaDomainTests.swift */; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		P20000010000000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = P10000010000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = T10000010000000000000001;
+			remoteInfo = Sincronia;
+		};
+/* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
 		A00000010000000000000001 /* Sincronia.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Sincronia.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A00000020000000000000002 /* SincroniaTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SincroniaTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		F10000010000000000000001 /* SincroniaApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SincroniaApp.swift; sourceTree = "<group>"; };
 		F10000020000000000000002 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		F10000030000000000000003 /* RedcumbreService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RedcumbreService.swift; sourceTree = "<group>"; };
@@ -37,6 +55,13 @@
 		F10000100000000000000010 /* SincroniaThemeAndAnalytics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SincroniaThemeAndAnalytics.swift; sourceTree = "<group>"; };
 		F10000110000000000000011 /* SincroniaBookingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SincroniaBookingView.swift; sourceTree = "<group>"; };
 		F10000120000000000000012 /* SincroniaOnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SincroniaOnboardingView.swift; sourceTree = "<group>"; };
+		F10000130000000000000013 /* SincroniaDomain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SincroniaDomain.swift; sourceTree = "<group>"; };
+		F10000140000000000000014 /* SincroniaFinanzasViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SincroniaFinanzasViews.swift; sourceTree = "<group>"; };
+		F10000150000000000000015 /* SincroniaInicioViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SincroniaInicioViews.swift; sourceTree = "<group>"; };
+		F10000160000000000000016 /* SincroniaAgendaViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SincroniaAgendaViews.swift; sourceTree = "<group>"; };
+		F10000170000000000000017 /* SincroniaPacientesViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SincroniaPacientesViews.swift; sourceTree = "<group>"; };
+		F10000180000000000000018 /* SincroniaMiConsultaViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SincroniaMiConsultaViews.swift; sourceTree = "<group>"; };
+		F40000010000000000000001 /* SincroniaDomainTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SincroniaDomainTests.swift; sourceTree = "<group>"; };
 		F20000010000000000000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		F20000020000000000000002 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		F30000010000000000000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -52,6 +77,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		D20000010000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -59,6 +91,7 @@
 			isa = PBXGroup;
 			children = (
 				G00000020000000000000002 /* Sincronia */,
+				G00000040000000000000004 /* SincroniaTests */,
 				G00000030000000000000003 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -78,6 +111,12 @@
 				F10000100000000000000010 /* SincroniaThemeAndAnalytics.swift */,
 				F10000110000000000000011 /* SincroniaBookingView.swift */,
 				F10000120000000000000012 /* SincroniaOnboardingView.swift */,
+				F10000130000000000000013 /* SincroniaDomain.swift */,
+				F10000140000000000000014 /* SincroniaFinanzasViews.swift */,
+				F10000150000000000000015 /* SincroniaInicioViews.swift */,
+				F10000160000000000000016 /* SincroniaAgendaViews.swift */,
+				F10000170000000000000017 /* SincroniaPacientesViews.swift */,
+				F10000180000000000000018 /* SincroniaMiConsultaViews.swift */,
 				F20000010000000000000001 /* Assets.xcassets */,
 				F30000010000000000000001 /* Info.plist */,
 				F30000020000000000000002 /* Sincronia.entitlements */,
@@ -87,10 +126,19 @@
 			path = Sincronia;
 			sourceTree = "<group>";
 		};
+		G00000040000000000000004 /* SincroniaTests */ = {
+			isa = PBXGroup;
+			children = (
+				F40000010000000000000001 /* SincroniaDomainTests.swift */,
+			);
+			path = SincroniaTests;
+			sourceTree = "<group>";
+		};
 		G00000030000000000000003 /* Products */ = {
 			isa = PBXGroup;
 			children = (
 				A00000010000000000000001 /* Sincronia.app */,
+				A00000020000000000000002 /* SincroniaTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -115,6 +163,24 @@
 			productReference = A00000010000000000000001 /* Sincronia.app */;
 			productType = "com.apple.product-type.application";
 		};
+		T10000020000000000000002 /* SincroniaTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C30000010000000000000001 /* Build configuration list for PBXNativeTarget "SincroniaTests" */;
+			buildPhases = (
+				S20000010000000000000001 /* Sources */,
+				D20000010000000000000001 /* Frameworks */,
+				R20000010000000000000001 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				TD0000010000000000000001 /* PBXTargetDependency */,
+			);
+			name = SincroniaTests;
+			productName = SincroniaTests;
+			productReference = A00000020000000000000002 /* SincroniaTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -127,6 +193,10 @@
 				TargetAttributes = {
 					T10000010000000000000001 = {
 						CreatedOnToolsVersion = 27.2;
+					};
+					T10000020000000000000002 = {
+						CreatedOnToolsVersion = 27.2;
+						TestTargetID = T10000010000000000000001;
 					};
 				};
 			};
@@ -144,6 +214,7 @@
 			projectRoot = "";
 			targets = (
 				T10000010000000000000001 /* Sincronia */,
+				T10000020000000000000002 /* SincroniaTests */,
 			);
 		};
 /* End PBXProject section */
@@ -155,6 +226,13 @@
 			files = (
 				B20000010000000000000001 /* Assets.xcassets in Resources */,
 				B20000020000000000000002 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		R20000010000000000000001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -177,10 +255,32 @@
 				B10000100000000000000010 /* SincroniaThemeAndAnalytics.swift in Sources */,
 				B10000110000000000000011 /* SincroniaBookingView.swift in Sources */,
 				B10000120000000000000012 /* SincroniaOnboardingView.swift in Sources */,
+				B10000130000000000000013 /* SincroniaDomain.swift in Sources */,
+				B10000140000000000000014 /* SincroniaFinanzasViews.swift in Sources */,
+				B10000150000000000000015 /* SincroniaInicioViews.swift in Sources */,
+				B10000160000000000000016 /* SincroniaAgendaViews.swift in Sources */,
+				B10000170000000000000017 /* SincroniaPacientesViews.swift in Sources */,
+				B10000180000000000000018 /* SincroniaMiConsultaViews.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		S20000010000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B30000010000000000000001 /* SincroniaDomainTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		TD0000010000000000000001 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = T10000010000000000000001 /* Sincronia */;
+			targetProxy = P20000010000000000000001 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		C10000020000000000000002 /* Debug */ = {
@@ -338,6 +438,56 @@
 			};
 			name = Release;
 		};
+		C30000020000000000000002 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 18;
+				DEVELOPMENT_TEAM = ZPQ6SYX8AH;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.3;
+				PRODUCT_BUNDLE_IDENTIFIER = com.felipe.consulta360Tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Sincronia.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Sincronia";
+			};
+			name = Debug;
+		};
+		C30000030000000000000003 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 18;
+				DEVELOPMENT_TEAM = ZPQ6SYX8AH;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.3;
+				PRODUCT_BUNDLE_IDENTIFIER = com.felipe.consulta360Tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Sincronia.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Sincronia";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -355,6 +505,15 @@
 			buildConfigurations = (
 				C20000020000000000000002 /* Debug */,
 				C20000030000000000000003 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		C30000010000000000000001 /* Build configuration list for PBXNativeTarget "SincroniaTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C30000020000000000000002 /* Debug */,
+				C30000030000000000000003 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

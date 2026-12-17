@@ -1079,26 +1079,28 @@ enum GestorExportacionSincronia {
         var hojas: [HojaReporteSincronia] = []
 
         if secciones.contains(.resumenKPIs) {
+            let promedioCelda: CeldaReporteSincronia = contexto.sesionesRealizadas == 0
+                ? .texto("Sin datos")
+                : .moneda(contexto.promedioBrutoPorSesion > 0 ? contexto.promedioBrutoPorSesion : contexto.valorPromedio)
             hojas.append(HojaReporteSincronia(
                 nombreHoja: "Resumen KPIs",
-                tituloSeccion: "Resumen Financiero — \(contexto.tituloPeriodo)",
+                tituloSeccion: "Resumen financiero — \(contexto.tituloPeriodo)",
                 subtitulo: "Vista \(contexto.granularidadTitulo)",
                 columnas: [.init("Indicador", pesoPDF: 1.8), .init("Valor", pesoPDF: 1.2)],
                 filas: [
-                    [.texto("Total Ingresos (Bruto Facturado)"), .moneda(contexto.totalBruto)],
-                    [.texto("Ingresos Líquidos del Período"), .moneda(contexto.totalLiquido)],
-                    [.texto("Retención SII (15,25%)"), .moneda(contexto.totalRetencion)],
-                    [.texto("Sesiones Cobradas"), .entero(contexto.totalPagosPeriodo)],
-                    [.texto("Boletas SII Timbradas"), .entero(contexto.boletasEmitidas)],
-                    [.texto("Boletas Pendientes de Timbrar"), .entero(max(0, contexto.totalPagosPeriodo - contexto.boletasEmitidas))],
-                    [.texto("Promedio por Sesión (Bruto)"), .moneda(contexto.promedioBrutoPorSesion > 0 ? contexto.promedioBrutoPorSesion : contexto.valorPromedio)],
-                    [.texto("Sesiones Realizadas"), .entero(contexto.sesionesRealizadas)],
-                    [.texto("Horas Atendidas"), .texto("\(AnaliticaClinicaCalculator.formatearHoras(contexto.horasRealizadas)) hrs")],
-                    [.texto("Horas Disponibles (Período)"), .texto("\(AnaliticaClinicaCalculator.formatearHoras(contexto.horasDisponibles)) hrs")],
-                    [.texto("Tasa de Ocupación"), .texto(AnaliticaClinicaCalculator.formatearPorcentaje(contexto.ocupacionPct))],
-                    [.texto("Citas Canceladas / Inasistencia"), .entero(contexto.sesionesCanceladas)],
-                    [.texto("Tasa Cancelación / Inasistencia"), .texto(AnaliticaClinicaCalculator.formatearPorcentaje(contexto.tasaCancelacionPct))],
-                    [.texto(contexto.tituloPromedio), .moneda(contexto.valorPromedio)]
+                    [.texto("Ingresos recibidos (Bruto)"), .moneda(contexto.totalBruto)],
+                    [.texto("Ingresos líquidos"), .moneda(contexto.totalLiquido)],
+                    [.texto("Retención SII"), .moneda(contexto.totalRetencion)],
+                    [.texto("Pagos registrados"), .entero(contexto.totalPagosPeriodo)],
+                    [.texto("Boletas emitidas"), .entero(contexto.boletasEmitidas)],
+                    [.texto("Boletas pendientes de emitir"), .entero(max(0, contexto.totalPagosPeriodo - contexto.boletasEmitidas))],
+                    [.texto("Promedio por sesión realizada"), promedioCelda],
+                    [.texto("Sesiones realizadas"), .entero(contexto.sesionesRealizadas)],
+                    [.texto("Horas atendidas"), .texto("\(AnaliticaClinicaCalculator.formatearHoras(contexto.horasRealizadas)) hrs")],
+                    [.texto("Horas disponibles en el período"), .texto("\(AnaliticaClinicaCalculator.formatearHoras(contexto.horasDisponibles)) hrs")],
+                    [.texto("Ocupación"), .texto(AnaliticaClinicaCalculator.formatearPorcentaje(contexto.ocupacionPct))],
+                    [.texto("Cancelaciones e inasistencias"), .entero(contexto.sesionesCanceladas)],
+                    [.texto("Tasa de cancelación e inasistencia"), .texto(AnaliticaClinicaCalculator.formatearPorcentaje(contexto.tasaCancelacionPct))]
                 ],
                 resumen: []
             ))
@@ -1158,11 +1160,11 @@ enum GestorExportacionSincronia {
             let totalMod = contexto.sesionesPresenciales + contexto.sesionesOnline
             hojas.append(HojaReporteSincronia(
                 nombreHoja: "Modalidades",
-                tituloSeccion: "Distribución por Modalidad de Atención",
+                tituloSeccion: "Distribución por modalidad",
                 subtitulo: contexto.tituloPeriodo,
                 columnas: [
                     .init("Modalidad", pesoPDF: 1.5),
-                    .init("Sesiones Cobradas", pesoPDF: 1.0),
+                    .init("Sesiones realizadas", pesoPDF: 1.0),
                     .init("Participación", pesoPDF: 1.0)
                 ],
                 filas: [
@@ -1172,12 +1174,12 @@ enum GestorExportacionSincronia {
                         .texto(totalMod > 0 ? "\(Int((Double(contexto.sesionesPresenciales) / Double(totalMod) * 100).rounded()))%" : "0%")
                     ],
                     [
-                        .texto("Online / Telemedicina"),
+                        .texto("Online"),
                         .entero(contexto.sesionesOnline),
                         .texto(totalMod > 0 ? "\(Int((Double(contexto.sesionesOnline) / Double(totalMod) * 100).rounded()))%" : "0%")
                     ]
                 ],
-                resumen: [("Total sesiones", "\(totalMod)")]
+                resumen: [("Total realizadas", "\(totalMod)")]
             ))
         }
 
@@ -1195,13 +1197,13 @@ enum GestorExportacionSincronia {
                     .moneda(d.bruto),
                     .moneda(d.retencion),
                     .moneda(d.liquido),
-                    .texto(pago.boletaEmitida ? (pago.folioBoleta.map { "N° \($0)" } ?? "Emitida") : "Falta boleta")
+                    .texto(pago.boletaEmitida ? (pago.folioBoleta.map { "N° \($0)" } ?? "Emitida") : "Por emitir")
                 ]
             }
             hojas.append(HojaReporteSincronia(
                 nombreHoja: "Pagos del Periodo",
-                tituloSeccion: "Detalle de Pagos y Boletas SII del Período",
-                subtitulo: "\(pagosOrdenados.count) registro(s) en \(contexto.tituloPeriodo)",
+                tituloSeccion: "Detalle de pagos y boletas del período",
+                subtitulo: "\(SincroniaFormato.plural(pagosOrdenados.count, "movimiento", "movimientos")) en \(contexto.tituloPeriodo)",
                 columnas: [
                     .init("Fecha", pesoPDF: 0.9),
                     .init("Paciente", pesoPDF: 1.5),
@@ -2448,11 +2450,11 @@ struct ExportarReporteAnaliticasView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Período del Reporte") {
+                Section("Período del informe") {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(contexto.tituloPeriodo)
                             .font(.subheadline.bold())
-                        Text("Vista \(contexto.granularidadTitulo) • \(contexto.totalPagosPeriodo) cobro(s) • Total \(formatearPesos(contexto.totalBruto)) (\(formatearPesos(contexto.totalLiquido)) líquido)")
+                        Text("Vista \(contexto.granularidadTitulo.lowercased()) · \(SincroniaFormato.plural(contexto.totalPagosPeriodo, "pago", "pagos")) · \(SincroniaFormato.pesos(contexto.totalBruto)) (\(SincroniaFormato.pesos(contexto.totalLiquido)) líquido)")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -2555,15 +2557,15 @@ struct ExportarReporteAnaliticasView: View {
     private func descripcionSeccion(_ seccion: SeccionReporteAnalitica) -> String {
         switch seccion {
         case .resumenKPIs:
-            return "Ingresos líquidos, retención SII 15,25%, monto bruto y boletas emitidas."
+            return "Ingresos recibidos, líquidos, retención SII y actividad clínica."
         case .evolucionIngresos:
-            return "Tabla temporal con ingresos y cantidad de cobros (\(contexto.evolucion.count) fila(s))."
+            return "Tabla temporal con ingresos y cantidad de pagos (\(SincroniaFormato.plural(contexto.evolucion.count, "fila", "filas")))."
         case .montosPendientes:
-            return "Saldos pendientes de cobro por paciente (\(contexto.pendientes.count) paciente(s))."
+            return "Saldos pendientes por cobrar por paciente (\(SincroniaFormato.plural(contexto.pendientes.count, "paciente", "pacientes")))."
         case .modalidades:
-            return "Comparativa entre atenciones presenciales y online del período."
+            return "Comparativa entre sesiones realizadas presenciales y online."
         case .detallePagos:
-            return "Listado individual de pagos, paciente, folio SII y estado (\(contexto.totalPagosPeriodo) registro(s))."
+            return "Listado individual de pagos, paciente, folio SII y estado (\(SincroniaFormato.plural(contexto.totalPagosPeriodo, "pago", "pagos")))."
         }
     }
 
