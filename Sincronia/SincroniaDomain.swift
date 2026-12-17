@@ -1211,7 +1211,7 @@ enum SincroniaPacientesDominio {
         }
     }
 
-    /// Devuelve un desambiguador sutil únicamente cuando existen pacientes con el mismo nombre completo.
+    /// Devuelve un desambiguador sutil sin exponer ni cortar el RUT únicamente cuando existen pacientes homónimos.
     static func desambiguadorSiHomomino(_ paciente: Paciente, en pacientes: [Paciente]) -> String? {
         let normNombre = SincroniaFormato.normalizarParaBusqueda(paciente.nombre)
         guard !normNombre.isEmpty else { return nil }
@@ -1220,18 +1220,13 @@ enum SincroniaPacientesDominio {
         }
         guard coincidencias.count > 1 else { return nil }
 
-        let rutLimpio = paciente.rut.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !rutLimpio.isEmpty {
-            let sufijo = String(rutLimpio.suffix(5))
-            return "RUT · \(sufijo)"
+        let correo = paciente.correoContacto.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !correo.isEmpty {
+            return correo
         }
         let fono = paciente.telefonoContacto.trimmingCharacters(in: .whitespacesAndNewlines)
         if !fono.isEmpty {
             return "Tel · \(String(fono.suffix(4)))"
-        }
-        let correo = paciente.correoContacto.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !correo.isEmpty {
-            return correo
         }
         return paciente.esMenorDeEdad ? "Menor · \(paciente.adultoResponsable)" : nil
     }
@@ -1336,7 +1331,47 @@ enum SincroniaAgendaDominio {
     }
 }
 
-// MARK: - 8. Enrutador Único de Navegación Inter-Pestañas y Subdestinos
+// MARK: - 8. Catálogos Bancarios Unificados y Enrutador Único de Navegación
+
+enum CatalogosBancariosChile {
+    static let bancos: [String] = [
+        "Banco Estado",
+        "Banco de Chile / Edwards",
+        "Banco Santander",
+        "Banco BCI",
+        "Banco Scotiabank",
+        "Banco Itaú",
+        "Banco Falabella",
+        "Mercado Pago",
+        "Tenpo",
+        "Otro"
+    ]
+
+    static let tiposCuenta: [String] = [
+        "Cuenta Corriente",
+        "Cuenta Vista / RUT",
+        "Cuenta de Ahorro",
+        "Cuenta Pro"
+    ]
+
+    static func normalizarBanco(_ valor: String) -> String {
+        switch valor.trimmingCharacters(in: .whitespacesAndNewlines) {
+        case "Banco de Chile": return "Banco de Chile / Edwards"
+        case "BCI": return "Banco BCI"
+        case "Scotiabank": return "Banco Scotiabank"
+        case "Itaú": return "Banco Itaú"
+        case "Tenpo / Prepago": return "Tenpo"
+        case let v where bancos.contains(v): return v
+        case "": return bancos[0]
+        default: return "Otro"
+        }
+    }
+
+    static func normalizarTipoCuenta(_ valor: String) -> String {
+        let limpio = valor.trimmingCharacters(in: .whitespacesAndNewlines)
+        return tiposCuenta.contains(limpio) ? limpio : tiposCuenta[0]
+    }
+}
 
 enum FinanzasSubtab: Int, CaseIterable, Identifiable {
     case porCobrar = 0
@@ -1354,7 +1389,7 @@ enum FinanzasSubtab: Int, CaseIterable, Identifiable {
     }
 }
 
-enum MiConsultaSubdestino: String, Identifiable {
+enum MiConsultaSubdestino: String, Identifiable, Hashable {
     case miPerfil
     case agendaOnline
     case pagosYBoletas
@@ -1381,6 +1416,7 @@ final class SincroniaNavegacionRouter: ObservableObject {
         return .porCobrar
     }()
 
+    @Published var boletasIrAEmitidasSinEnviar: Bool = false
     @Published var miConsultaDestinoSolicitado: MiConsultaSubdestino? = nil
     @Published var filtroAgendaPasadasSinConfirmar: Bool = false
     @Published var triggerNuevoPago: Bool = false
@@ -1401,6 +1437,12 @@ final class SincroniaNavegacionRouter: ObservableObject {
         alCambiarPestaña?(.pagos)
     }
 
+    func irABoletasEmitidasPendientesEnvio() {
+        boletasIrAEmitidasSinEnviar = true
+        finanzasSubtab = .boletas
+        alCambiarPestaña?(.pagos)
+    }
+
     func irAMiConsulta(_ destino: MiConsultaSubdestino) {
         miConsultaDestinoSolicitado = destino
         alCambiarPestaña?(.perfil)
@@ -1409,6 +1451,14 @@ final class SincroniaNavegacionRouter: ObservableObject {
     func irARevisarPasadasEnAgenda() {
         filtroAgendaPasadasSinConfirmar = true
         alCambiarPestaña?(.agenda)
+    }
+
+    /// Espera a que termine la animación de cierre de una hoja modal antes de presentar otra o cambiar de pestaña.
+    static func ejecutarTrasCerrarModal(_ accion: @escaping @MainActor () -> Void) {
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            accion()
+        }
     }
 }
 

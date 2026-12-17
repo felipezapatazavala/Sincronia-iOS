@@ -24,7 +24,7 @@ struct PerfilProfesionalView: View {
     @AppStorage("prof_foto_data") private var fotoData: Data?
 
     @State private var itemFotoSeleccionada: PhotosPickerItem? = nil
-    @State private var destinoActivo: MiConsultaSubdestino? = nil
+    @State private var path: [MiConsultaSubdestino] = []
 
     private var tituloProfesional: String {
         let limpio = nombre.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -37,7 +37,7 @@ struct PerfilProfesionalView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             List {
                 // Cabecera compacta (sin credenciales, RUT ni correos sensibles)
                 Section {
@@ -141,7 +141,7 @@ struct PerfilProfesionalView: View {
             }
             .listStyle(.insetGrouped)
             .navigationTitle("Mi consulta")
-            .navigationDestination(item: $destinoActivo) { destino in
+            .navigationDestination(for: MiConsultaSubdestino.self) { destino in
                 vistaDestino(destino)
             }
             .onChange(of: itemFotoSeleccionada) { _, nuevoItem in
@@ -156,10 +156,21 @@ struct PerfilProfesionalView: View {
                     }
                 }
             }
-            .onReceive(router.$miConsultaDestinoSolicitado) { solicitado in
-                guard let solicitado else { return }
-                router.miConsultaDestinoSolicitado = nil
-                destinoActivo = solicitado
+            .onAppear {
+                aplicarDestinoPendienteRouter()
+            }
+            .onChange(of: router.miConsultaDestinoSolicitado) { _, _ in
+                aplicarDestinoPendienteRouter()
+            }
+        }
+    }
+
+    private func aplicarDestinoPendienteRouter() {
+        guard let solicitado = router.miConsultaDestinoSolicitado else { return }
+        Task { @MainActor in
+            router.miConsultaDestinoSolicitado = nil
+            if path != [solicitado] {
+                path = [solicitado]
             }
         }
     }
@@ -320,6 +331,7 @@ struct SincroniaAgendaOnlineModularView: View {
     @State private var mostrarAuth = false
     @State private var enlaceCopiado = false
 
+    @AppStorage("booking_local_timezone") private var zonaHorariaLocal: String = "America/Santiago"
     @State private var horarioLocal: [String: [WebBookingTimeWindowDTO]] = SincroniaBookingCache.shared.localScheduleFallback
         ?? SincroniaBookingScheduleHelper.horarioEstandarSemana()
 
@@ -347,7 +359,7 @@ struct SincroniaAgendaOnlineModularView: View {
                     NavigationLink {
                         EditorHorarioAgendaOnlineView(
                             schedule: $horarioLocal,
-                            timezone: .constant("America/Santiago"),
+                            timezone: $zonaHorariaLocal,
                             alCambiar: {
                                 SincroniaBookingCache.shared.guardarHorarioLocal(horarioLocal)
                             }
@@ -968,15 +980,18 @@ private struct MiPagosYBoletasSubvistaView: View {
     @AppStorage("sii_razon_social") private var razonSocialSII = ""
     @AppStorage("sii_rut_representante") private var rutRepresentanteSII = ""
     @AppStorage("sii_regimen_boleta") private var regimenBoletaSII = RegimenBoletaSII.emisor.rawValue
+    @AppStorage(GlosasBoletaStorage.keyPrestacion) private var prestacionPersonalizada = ""
 
     @State private var mostrarClaveSheet = false
     @State private var tieneClaveConfigurada = !PerfilStorage.claveTributaria.isEmpty
 
-    private let bancos = ["Banco Estado", "Banco de Chile", "Banco Santander", "BCI", "Scotiabank", "Itaú", "Banco Falabella", "Mercado Pago", "Tenpo", "Otro"]
-    private let tiposCuenta = ["Cuenta Corriente", "Cuenta Vista / RUT", "Cuenta de Ahorro"]
-
     private var tipoContribuyenteEnum: TipoContribuyenteSII {
         TipoContribuyenteSII(rawValue: tipoContribuyenteSII) ?? .personaNatural
+    }
+
+    private var descripcionPrestacionMostrada: String {
+        let limpia = prestacionPersonalizada.trimmingCharacters(in: .whitespacesAndNewlines)
+        return limpia.isEmpty ? GlosasBoletaStorage.prestacionEfectiva : limpia
     }
 
     var body: some View {
@@ -986,6 +1001,17 @@ private struct MiPagosYBoletasSubvistaView: View {
                     Text("A título personal (BHE)").tag(TipoContribuyenteSII.personaNatural.rawValue)
                     Text("Sociedad de profesionales").tag(TipoContribuyenteSII.sociedadProfesionales.rawValue)
                     Text("Empresa 1ª Categoría").tag(TipoContribuyenteSII.empresaPrimeraCat.rawValue)
+                }
+                .onChange(of: tipoContribuyenteSII) { _, nuevo in
+                    if nuevo == TipoContribuyenteSII.empresaPrimeraCat.rawValue {
+                        if regimenBoletaSII != RegimenBoletaSII.eboletaExenta.rawValue && regimenBoletaSII != RegimenBoletaSII.eboletaAfecta.rawValue {
+                            regimenBoletaSII = RegimenBoletaSII.eboletaExenta.rawValue
+                        }
+                    } else if regimenBoletaSII == RegimenBoletaSII.eboletaExenta.rawValue || regimenBoletaSII == RegimenBoletaSII.eboletaAfecta.rawValue {
+                        regimenBoletaSII = nuevo == TipoContribuyenteSII.sociedadProfesionales.rawValue
+                            ? RegimenBoletaSII.sinRetencion.rawValue
+                            : RegimenBoletaSII.emisor.rawValue
+                    }
                 }
 
                 TextField("RUT emisor SII", text: $rutSII)
@@ -1039,7 +1065,7 @@ private struct MiPagosYBoletasSubvistaView: View {
                 NavigationLink {
                     ConfigurarGlosasBoletaView()
                 } label: {
-                    LabeledContent("Texto predeterminado", value: GlosasBoletaStorage.prestacionEfectiva)
+                    LabeledContent("Texto predeterminado", value: descripcionPrestacionMostrada)
                 }
             }
 
@@ -1051,10 +1077,10 @@ private struct MiPagosYBoletasSubvistaView: View {
                         if fmt != nuevo { rutBanco = fmt }
                     }
                 Picker("Banco", selection: $nombreBanco) {
-                    ForEach(bancos, id: \.self) { b in Text(b).tag(b) }
+                    ForEach(CatalogosBancariosChile.bancos, id: \.self) { b in Text(b).tag(b) }
                 }
                 Picker("Tipo de cuenta", selection: $tipoCuenta) {
-                    ForEach(tiposCuenta, id: \.self) { t in Text(t).tag(t) }
+                    ForEach(CatalogosBancariosChile.tiposCuenta, id: \.self) { t in Text(t).tag(t) }
                 }
                 TextField("Número de cuenta", text: $numeroCuenta)
                     .keyboardType(.numberPad)
@@ -1066,6 +1092,15 @@ private struct MiPagosYBoletasSubvistaView: View {
         }
         .navigationTitle("Pagos y boletas")
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            nombreBanco = CatalogosBancariosChile.normalizarBanco(nombreBanco)
+            tipoCuenta = CatalogosBancariosChile.normalizarTipoCuenta(tipoCuenta)
+            if tipoContribuyenteEnum == .empresaPrimeraCat,
+               regimenBoletaSII != RegimenBoletaSII.eboletaExenta.rawValue,
+               regimenBoletaSII != RegimenBoletaSII.eboletaAfecta.rawValue {
+                regimenBoletaSII = RegimenBoletaSII.eboletaExenta.rawValue
+            }
+        }
         .sheet(isPresented: $mostrarClaveSheet) {
             ModalClaveSIISeguraView {
                 tieneClaveConfigurada = !PerfilStorage.claveTributaria.isEmpty

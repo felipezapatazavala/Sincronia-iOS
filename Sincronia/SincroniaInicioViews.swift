@@ -701,7 +701,7 @@ struct InicioView: View {
                         texto: SincroniaFormato.plural(cantEnviar, "boleta emitida sin enviar", "boletas emitidas sin enviar"),
                         detalle: "Enviar"
                     ) {
-                        router.irAFinanzas(.boletas)
+                        router.irABoletasEmitidasPendientesEnvio()
                     }
                 }
             }

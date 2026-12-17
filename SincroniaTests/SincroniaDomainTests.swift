@@ -283,9 +283,24 @@ final class SincroniaDomainTests: XCTestCase {
             homo1.id
         )
 
-        // Homónimos muestran desambiguador; único no muestra ruido
-        XCTAssertNotNil(SincroniaPacientesDominio.desambiguadorSiHomomino(homo1, en: lista))
+        // Homónimos con correo o teléfono desambiguan sin mostrar ni cortar jamás el RUT
+        let desambConRutYCorreo = SincroniaPacientesDominio.desambiguadorSiHomomino(homo1, en: lista)
+        XCTAssertNotNil(desambConRutYCorreo)
+        XCTAssertFalse(desambConRutYCorreo?.contains("RUT") == true)
+
+        let homoSoloRutA = Paciente(nombre: "Nombre Repetido", rut: "16.420.315-8")
+        let homoSoloRutB = Paciente(nombre: "Nombre Repetido", rut: "17.845.210-K")
+        XCTAssertNil(
+            SincroniaPacientesDominio.desambiguadorSiHomomino(homoSoloRutA, en: [homoSoloRutA, homoSoloRutB]),
+            "No debe exponer ni cortar el RUT como desambiguador aunque solo se diferencien por RUT"
+        )
         XCTAssertNil(SincroniaPacientesDominio.desambiguadorSiHomomino(sofia, en: lista))
+
+        // Catálogo bancario unificado normaliza variantes históricas
+        XCTAssertEqual(CatalogosBancariosChile.normalizarBanco("Banco de Chile"), "Banco de Chile / Edwards")
+        XCTAssertEqual(CatalogosBancariosChile.normalizarBanco("BCI"), "Banco BCI")
+        XCTAssertEqual(CatalogosBancariosChile.normalizarBanco("Banco Itaú"), "Banco Itaú")
+        XCTAssertEqual(CatalogosBancariosChile.normalizarTipoCuenta("Cuenta Pro"), "Cuenta Pro")
 
         // Búsqueda tolerante a tildes, mayúsculas y RUT normalizado
         XCTAssertEqual(SincroniaPacientesDominio.filtrarYOrdenar(lista, query: "sofia", filtro: .todos, orden: .alfabetico).map(\.id), [sofia.id])

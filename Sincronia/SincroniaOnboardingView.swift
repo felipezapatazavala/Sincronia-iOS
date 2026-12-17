@@ -138,6 +138,8 @@ struct PantallaBienvenidaOnboardingView: View {
         regimenBoletaSII = PerfilStorage.regimenBoletaSII
         rutSII = PerfilStorage.rutSII
         claveTributaria = PerfilStorage.claveTributaria
+        nombreBanco = CatalogosBancariosChile.normalizarBanco(nombreBanco)
+        tipoCuenta = CatalogosBancariosChile.normalizarTipoCuenta(tipoCuenta)
         if titularCuenta.isEmpty && !nombre.isEmpty {
             titularCuenta = nombre
         }
@@ -504,7 +506,7 @@ struct PantallaBienvenidaOnboardingView: View {
                         .font(.subheadline)
                     Spacer()
                     Picker("Banco", selection: $nombreBanco) {
-                        ForEach(["Banco Estado", "Banco de Chile / Edwards", "Banco Santander", "Banco BCI", "Banco Scotiabank", "Banco Itaú", "Banco Falabella", "Mercado Pago", "Tenpo / Prepago"], id: \.self) { b in
+                        ForEach(CatalogosBancariosChile.bancos, id: \.self) { b in
                             Text(b).tag(b)
                         }
                     }
@@ -514,7 +516,7 @@ struct PantallaBienvenidaOnboardingView: View {
                         .font(.subheadline)
                     Spacer()
                     Picker("Tipo de cuenta", selection: $tipoCuenta) {
-                        ForEach(["Cuenta Corriente", "Cuenta Vista / RUT", "Cuenta de Ahorro", "Cuenta Pro"], id: \.self) { t in
+                        ForEach(CatalogosBancariosChile.tiposCuenta, id: \.self) { t in
                             Text(t).tag(t)
                         }
                     }

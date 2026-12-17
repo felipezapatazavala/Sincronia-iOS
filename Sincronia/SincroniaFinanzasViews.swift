@@ -270,6 +270,19 @@ struct PagosView: View {
                 router.pagoParaEmitirBoletaID = nil
                 pagoParaRevisionBoleta = pago
             }
+            .onAppear { aplicarNavegacionBoletasPendientesEnvio() }
+            .onChange(of: router.boletasIrAEmitidasSinEnviar) { _, _ in
+                aplicarNavegacionBoletasPendientesEnvio()
+            }
+        }
+    }
+
+    private func aplicarNavegacionBoletasPendientesEnvio() {
+        guard router.boletasIrAEmitidasSinEnviar else { return }
+        Task { @MainActor in
+            router.boletasIrAEmitidasSinEnviar = false
+            filtroBoletas = .emitidas
+            filtroEmitidas = .envioPendiente
         }
     }
 
@@ -946,22 +959,16 @@ struct PagosView: View {
 
             HStack(spacing: 10) {
                 Button {
-                    if let pac,
-                       let item = VisorBoletaModalItem.crearDesdePago(
-                           pago,
-                           paciente: pac,
-                           fechaReferencia: cita?.fecha ?? pago.fecha,
-                           modalidad: cita?.modalidad.rawValue ?? "Atención"
-                       ) {
-                        visorBoletaItem = item
-                    } else if let url = SincroniaBHEService.obtenerOGenerarPDF(
-                        para: pago,
+                    if let item = VisorBoletaModalItem.crearDesdePago(
+                        pago,
                         paciente: pac,
-                        receptor: pac?.receptorFiscal ?? ReceptorFiscal(nombre: nombreDisplay, rut: "", correo: "", direccion: "", esApoderado: false),
                         fechaReferencia: cita?.fecha ?? pago.fecha,
-                        modalidad: cita?.modalidad.rawValue
+                        modalidad: cita?.modalidad.rawValue ?? "Atención"
                     ) {
-                        visorBoletaItem = VisorBoletaModalItem(pagoID: pago.id, urlPDF: url, folio: pago.folioBoleta ?? 1)
+                        visorBoletaItem = item
+                    } else {
+                        mensajeAlerta = "No se pudo generar el PDF de esta boleta todavía."
+                        mostrarAlerta = true
                     }
                 } label: {
                     Label("Ver PDF", systemImage: "doc.richtext")
@@ -1069,13 +1076,17 @@ struct ModalRevisionEmisionBoletaView: View {
                             if falt.necesitaDatosEnPerfil {
                                 Button("Completar mis datos SII en Mi consulta") {
                                     dismiss()
-                                    alCompletarPerfilSII()
+                                    SincroniaNavegacionRouter.ejecutarTrasCerrarModal {
+                                        alCompletarPerfilSII()
+                                    }
                                 }
                             }
                             if falt.necesitaDatosEnPaciente, let pac = paciente {
                                 Button("Completar RUT del receptor en su ficha") {
                                     dismiss()
-                                    alEditarPaciente(pac)
+                                    SincroniaNavegacionRouter.ejecutarTrasCerrarModal {
+                                        alEditarPaciente(pac)
+                                    }
                                 }
                             }
                         }
@@ -1341,7 +1352,9 @@ struct ModalEnviarCobroPreviewView: View {
                         if let pac = contexto.paciente {
                             Button("Agregar dato de contacto en su ficha") {
                                 dismiss()
-                                alCompletarPaciente(pac)
+                                SincroniaNavegacionRouter.ejecutarTrasCerrarModal {
+                                    alCompletarPaciente(pac)
+                                }
                             }
                         }
                     } else {
@@ -1459,7 +1472,9 @@ struct ModalEnviarBoletaEmitidaView: View {
                                 archivoURL: url
                             )
                             dismiss()
-                            alAbrirCorreo(datos)
+                            SincroniaNavegacionRouter.ejecutarTrasCerrarModal {
+                                alAbrirCorreo(datos)
+                            }
                         } label: {
                             Label("Enviar por correo a \(correoReceptor)", systemImage: "envelope.fill")
                         }
@@ -1468,7 +1483,9 @@ struct ModalEnviarBoletaEmitidaView: View {
                     if let url = pdfURL {
                         Button {
                             dismiss()
-                            alCompartirPDF(ShareFileItem(pagoID: pago.id, url: url))
+                            SincroniaNavegacionRouter.ejecutarTrasCerrarModal {
+                                alCompartirPDF(ShareFileItem(pagoID: pago.id, url: url))
+                            }
                         } label: {
                             Label(
                                 telefonoContacto.isEmpty ? "Compartir PDF (WhatsApp, Archivos, Mail)" : "Compartir PDF (WhatsApp / Otros)",
@@ -1480,7 +1497,9 @@ struct ModalEnviarBoletaEmitidaView: View {
                     if let pac = paciente, correoReceptor.isEmpty || telefonoContacto.isEmpty {
                         Button("Agregar correo o teléfono del receptor") {
                             dismiss()
-                            alCompletarDatos(pac)
+                            SincroniaNavegacionRouter.ejecutarTrasCerrarModal {
+                                alCompletarDatos(pac)
+                            }
                         }
                     }
                 }
@@ -2326,6 +2345,9 @@ struct DetallePagoView: View {
         let mod = citaAsociada?.modalidad.rawValue ?? "Atención"
         if let item = VisorBoletaModalItem.crearDesdePago(pago, paciente: pac, fechaReferencia: fechaRef, modalidad: mod) {
             visorBoletaItem = item
+        } else {
+            mensajeAlerta = "No se pudo abrir o reconstruir el PDF de esta boleta."
+            mostrarAlerta = true
         }
     }
 }

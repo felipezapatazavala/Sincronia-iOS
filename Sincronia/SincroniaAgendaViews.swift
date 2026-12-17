@@ -1177,6 +1177,7 @@ struct FormularioCitaView: View {
     @State private var mostrarSelectorPaciente = false
     @State private var mostrarNuevoPaciente = false
     @State private var guardando = false
+    @State private var yaInicializado = false
     @State private var alertaTope: TopeHorarioAgenda? = nil
     @State private var errorFormulario = ""
     @State private var mostrarError = false
@@ -1346,6 +1347,8 @@ struct FormularioCitaView: View {
     }
 
     private func configurarValoresIniciales() {
+        guard !yaInicializado else { return }
+        yaInicializado = true
         let dayComps = cal.dateComponents([.year, .month, .day], from: fechaInicial)
         let hour: Int
         let minute: Int
@@ -1620,9 +1623,14 @@ struct DetalleCitaView: View {
 
                     if cita.modalidad == .online {
                         TextField("Link de videollamada", text: $linkEditable)
-                            .onSubmit {
-                                cita.linkReunion = linkEditable
+                            .keyboardType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .onChange(of: linkEditable) { _, nuevo in
+                                guard cita.linkReunion != nuevo else { return }
+                                cita.linkReunion = nuevo
                                 try? context.save()
+                                SincroniaCloudManager.shared.programarSincronizacionPorCambios(context: context)
                             }
                     }
 
@@ -1836,7 +1844,9 @@ struct DetalleCitaView: View {
                 Button("Completar datos") {
                     if faltantes.necesitaDatosEnPerfil {
                         dismiss()
-                        router.irAMiConsulta(.pagosYBoletas)
+                        SincroniaNavegacionRouter.ejecutarTrasCerrarModal {
+                            router.irAMiConsulta(.pagosYBoletas)
+                        }
                     } else if let pac = pacienteAsociado {
                         pacienteParaCompletar = pac
                     }

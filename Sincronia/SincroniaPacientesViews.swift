@@ -341,7 +341,6 @@ struct PacientesView: View {
     @ViewBuilder
     private func filaPaciente(_ paciente: Paciente) -> some View {
         let deuda = deudaPorPacienteID[paciente.id] ?? 0
-        let desambiguador = SincroniaPacientesDominio.desambiguadorSiHomomino(paciente, en: pacientes)
 
         Button {
             pacienteDetalle = paciente
@@ -358,18 +357,11 @@ struct PacientesView: View {
 
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        HStack(spacing: 6) {
-                            Text(paciente.nombre)
-                                .font(.body.weight(.semibold))
-                                .foregroundStyle(.primary)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.88)
-                            if let desambiguador {
-                                Text(desambiguador)
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
+                        Text(paciente.nombre)
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.88)
 
                         Spacer(minLength: 8)
 
@@ -1343,7 +1335,9 @@ struct ModalPreviewImportacionPacientesView: View {
     private func confirmar() {
         let ids = ProcesadorPacientes.insertarCandidatos(preview.nuevos, en: context)
         dismiss()
-        alConfirmar(ids.count, ids)
+        SincroniaNavegacionRouter.ejecutarTrasCerrarModal {
+            alConfirmar(ids.count, ids)
+        }
     }
 }
 

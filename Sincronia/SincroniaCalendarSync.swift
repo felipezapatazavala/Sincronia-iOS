@@ -1011,7 +1011,7 @@ struct SincroniaConfiguracionCalendariosView: View {
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Text(status.googleConnected ? "Conectado" : "Desconectado")
+                        Text(status.googleConnected ? "Conectado" : "Sin conectar")
                             .font(.caption2.bold())
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
@@ -1110,11 +1110,11 @@ struct SincroniaConfiguracionCalendariosView: View {
                     }
                 }
             } header: {
-                Text("Google Calendar (Nube Bidireccional)")
+                Text("Google Calendar (nube bidireccional)")
             }
 
             if cloudManager.estaAutenticado, let status = calendarManager.cloudStatus {
-                Section("Enlace Privado Universal (.ics / webcal)") {
+                Section("Enlace privado universal (.ics / webcal)") {
                     Toggle(
                         "Enlace privado activo",
                         isOn: Binding(
@@ -1187,18 +1187,18 @@ struct SincroniaConfiguracionCalendariosView: View {
                     )
                 )
             } header: {
-                Text("Privacidad y Contenido")
+                Text("Privacidad y contenido")
             }
 
             if !calendarManager.externalBusyEvents.isEmpty {
                 Section("Bloques ocupados detectados (\(calendarManager.externalBusyEvents.count))") {
-                    Text("Estos eventos de Apple Calendar y/o Google Calendar se muestran en tu Agenda Clínica para ayudarte a evitar topes de horario.")
+                    Text("Estos eventos de Apple Calendar y/o Google Calendar se muestran en tu agenda para ayudarte a evitar topes de horario.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
             }
         }
-        .navigationTitle("Calendarios Externos")
+        .navigationTitle("Calendarios")
         .navigationBarTitleDisplayMode(.inline)
         .task {
             if cloudManager.estaAutenticado {
@@ -1211,7 +1211,7 @@ struct SincroniaConfiguracionCalendariosView: View {
             }
         }
         .alert("Calendarios", isPresented: $mostrarAviso) {
-            Button("OK", role: .cancel) {}
+            Button("Entendido", role: .cancel) {}
         } message: {
             Text(avisoMensaje)
         }
