@@ -535,7 +535,7 @@ struct PagosView: View {
 
     private var vistaBoletas: some View {
         ScrollView {
-            LazyVStack(spacing: 14) {
+            VStack(spacing: 14) {
                 HStack(spacing: 8) {
                     ForEach(FiltroBoletas.allCases) { opcion in
                         let cantidad = opcion == .porEmitir
@@ -567,9 +567,15 @@ struct PagosView: View {
                 }
 
                 if filtroBoletas == .porEmitir {
-                    contenidoBoletasPorEmitir
+                    LazyVStack(spacing: 14) {
+                        contenidoBoletasPorEmitir
+                    }
+                    .id("boletas-por-emitir")
                 } else {
-                    contenidoBoletasEmitidas
+                    LazyVStack(spacing: 14) {
+                        contenidoBoletasEmitidas
+                    }
+                    .id("boletas-emitidas")
                 }
             }
             .padding(.horizontal, 16)

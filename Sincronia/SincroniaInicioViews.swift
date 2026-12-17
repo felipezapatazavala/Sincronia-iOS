@@ -635,6 +635,7 @@ struct InicioView: View {
                 SincroniaPillBadge(texto: estadoOp.tituloCortoBadge, color: estadoOp.color)
             }
             .padding(.vertical, 6)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
@@ -735,6 +736,7 @@ struct InicioView: View {
                     .foregroundStyle(.secondary)
             }
             .padding(.vertical, 6)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
