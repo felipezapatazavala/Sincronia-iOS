@@ -555,6 +555,7 @@ final class SincroniaCloudManager: ObservableObject {
 
     private var tokenJWT = ""
     private var estaAplicandoCambiosServidor = false
+    private var enFusionPacientesLocal = false
     private var debounceSyncTask: Task<Void, Never>?
     private var necesitaResincronizarAlTerminar = false
     private var ultimoPerfilHashEnMemoria = ""
@@ -810,7 +811,7 @@ final class SincroniaCloudManager: ObservableObject {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--demo-screenshots") { return }
         #endif
-        guard estaAutenticado, !sincronizando, !estaAplicandoCambiosServidor else { return }
+        guard estaAutenticado, !sincronizando, !estaAplicandoCambiosServidor, !enFusionPacientesLocal else { return }
         debounceSyncTask?.cancel()
         debounceSyncTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 500_000_000)
@@ -1033,6 +1034,24 @@ final class SincroniaCloudManager: ObservableObject {
             ultimoError = error.localizedDescription
             if !silencioso { throw error }
         }
+    }
+
+    func iniciarFusionPacientesLocal() {
+        debounceSyncTask?.cancel()
+        enFusionPacientesLocal = true
+    }
+
+    func finalizarSoloBanderaFusionSiVacio() {
+        enFusionPacientesLocal = false
+    }
+
+    func finalizarFusionPacientesYSincronizar(primaryId: String, secondaryIds: [String], context: ModelContext) async {
+        defer { enFusionPacientesLocal = false }
+        guard estaAutenticado, !tokenJWT.isEmpty else { return }
+        if !secondaryIds.isEmpty {
+            await sincronizarFusionPacientesRemota(primaryId: primaryId, secondaryIds: secondaryIds)
+        }
+        try? await sincronizarAhora(context: context, silencioso: true)
     }
 
     func sincronizarFusionPacientesRemota(primaryId: String, secondaryIds: [String]) async {

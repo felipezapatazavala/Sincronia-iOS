@@ -324,7 +324,6 @@ final class SincroniaDomainTests: XCTestCase {
             planActivoID: nil,
             cloudPlanRaw: "free",
             diasRestantesTrial: nil,
-            demoActivo: false,
             simulacionDebugActiva: true
         )
         #if DEBUG
@@ -338,7 +337,6 @@ final class SincroniaDomainTests: XCTestCase {
             planActivoID: nil,
             cloudPlanRaw: "trial",
             diasRestantesTrial: 18,
-            demoActivo: false,
             simulacionDebugActiva: false
         )
         XCTAssertEqual(planTrial, .proPruebaGratuita(diasRestantes: 18))
@@ -433,5 +431,71 @@ final class SincroniaDomainTests: XCTestCase {
         let urls = try GestorExportacionSincronia.generarArchivos(formato: .citasCSV, pacientes: [pac], citas: [c1Min], pagos: [])
         let csv = try String(contentsOf: urls[0], encoding: .utf8)
         XCTAssertFalse(csv.contains("Notas Clinicas"), "El CSV exportado no debe incluir columna de Notas Clinicas")
+    }
+
+    func testFusionarPacientesConRUTDuplicado_yFirmaWhatsAppWebsite() throws {
+        let pac1 = Paciente(
+            nombre: "Sofía Morales",
+            rut: "16.420.315-8",
+            telefono: "",
+            correo: "sofia@test.cl",
+            valorSesion: 40000,
+            modalidad: .presencial
+        )
+        let pac2 = Paciente(
+            nombre: "Sofía Morales Castro",
+            rut: "164203158",
+            telefono: "+56 9 8888 1111",
+            correo: "",
+            valorSesion: 45000,
+            modalidad: .online
+        )
+        context.insert(pac1)
+        context.insert(pac2)
+
+        let c1 = Cita(pacienteID: pac1.id, nombrePaciente: pac1.nombre, fecha: santiago(2026, 12, 18, 10, 0), estado: .realizada)
+        let c2 = Cita(pacienteID: pac2.id, nombrePaciente: pac2.nombre, fecha: santiago(2026, 12, 19, 11, 0), estado: .agendada)
+        let p2 = Pago(pacienteID: pac2.id, nombrePaciente: pac2.nombre, citaID: c2.id, fecha: santiago(2026, 12, 19, 11, 30), monto: 45000)
+        context.insert(c1)
+        context.insert(c2)
+        context.insert(p2)
+        try context.save()
+
+        let gruposAntes = SincroniaPacientesDominio.gruposDuplicadosPorRUT(en: [pac1, pac2])
+        XCTAssertEqual(gruposAntes.count, 1)
+
+        let eliminados = SincroniaPacientesDominio.fusionarPacientes(
+            grupo: [pac1, pac2],
+            principal: pac1,
+            citas: [c1, c2],
+            pagos: [p2],
+            context: context
+        )
+        XCTAssertEqual(eliminados, [pac2.id])
+        XCTAssertEqual(pac1.telefono, "+56 9 8888 1111", "Debe heredar teléfono faltante desde la ficha secundaria")
+        XCTAssertEqual(pac1.correo, "sofia@test.cl")
+        XCTAssertEqual(c2.pacienteID, pac1.id)
+        XCTAssertEqual(c2.nombrePaciente, pac1.nombre)
+        XCTAssertEqual(p2.pacienteID, pac1.id)
+        XCTAssertEqual(p2.nombrePaciente, pac1.nombre)
+
+        let restantes = try context.fetch(FetchDescriptor<Paciente>())
+        XCTAssertEqual(restantes.count, 1)
+        XCTAssertTrue(SincroniaPacientesDominio.gruposDuplicadosPorRUT(en: restantes).isEmpty)
+
+        // Firma de Mensajes y Recordatorios: WhatsApp (sin "Tel / WhatsApp") y sitio www.appsincronia.cl (sin App Store)
+        let prevNombre = PerfilStorage.nombre
+        let prevTel = PerfilStorage.telefono
+        defer {
+            PerfilStorage.nombre = prevNombre
+            PerfilStorage.telefono = prevTel
+        }
+        PerfilStorage.nombre = "Dra. Prueba Firma"
+        PerfilStorage.telefono = "+56 9 5555 4444"
+        let firma = PerfilStorage.generarFirma()
+        XCTAssertTrue(firma.contains("WhatsApp: +56 9 5555 4444"))
+        XCTAssertFalse(firma.contains("Tel / WhatsApp"))
+        XCTAssertTrue(firma.contains("www.appsincronia.cl"))
+        XCTAssertFalse(firma.contains("apps.apple.com"))
     }
 }

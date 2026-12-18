@@ -29,7 +29,6 @@ struct AgendaView: View {
 
     @ObservedObject private var router = SincroniaNavegacionRouter.shared
     @ObservedObject private var calendarManager = SincroniaCalendarManager.shared
-    @ObservedObject private var demoManager = SincroniaDemoManager.shared
 
     @Query(sort: \Cita.fecha) private var citas: [Cita]
     @Query(sort: \BloqueoAgenda.fechaInicio) private var bloqueos: [BloqueoAgenda]
@@ -162,7 +161,7 @@ struct AgendaView: View {
                     grupo: grupo,
                     pacientes: pacientes,
                     pagos: pagos,
-                    modoDemo: demoManager.modoDemoActivo
+                    modoDemo: false
                 ) { citaElegida in
                     citaSeleccionada = citaElegida
                 }
@@ -414,7 +413,7 @@ struct AgendaView: View {
                 externosTimedDelDia: externosTimedDelDia,
                 pacientes: pacientes,
                 pagos: pagos,
-                modoDemo: demoManager.modoDemoActivo,
+                modoDemo: false,
                 permiteColumnasLadoALado: sizeClass == .regular,
                 alTocarCita: { cita in citaSeleccionada = cita },
                 alRepetirCita: { cita in citaParaRepetir = cita },
@@ -482,7 +481,7 @@ struct AgendaView: View {
             pagosCita: pagosCita,
             paciente: pac,
             configSII: ConfiguracionSIIEvaluacion.actualDesdePerfil(),
-            modoDemo: demoManager.modoDemoActivo,
+            modoDemo: false,
             ahora: Date()
         )
 
@@ -1511,7 +1510,6 @@ struct DetalleCitaView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var router = SincroniaNavegacionRouter.shared
-    @ObservedObject private var demoManager = SincroniaDemoManager.shared
 
     @Query private var pacientes: [Paciente]
     @Query private var pagos: [Pago]
@@ -1550,7 +1548,7 @@ struct DetalleCitaView: View {
             pagosCita: pagosCita,
             paciente: pacienteAsociado,
             configSII: ConfiguracionSIIEvaluacion.actualDesdePerfil(),
-            modoDemo: demoManager.modoDemoActivo,
+            modoDemo: false,
             ahora: Date()
         )
     }

@@ -13,7 +13,6 @@ struct PerfilProfesionalView: View {
     @ObservedObject private var cloudManager = SincroniaCloudManager.shared
     @ObservedObject private var calendarManager = SincroniaCalendarManager.shared
     @ObservedObject private var bookingCache = SincroniaBookingCache.shared
-    @ObservedObject private var demoManager = SincroniaDemoManager.shared
 
     @Query private var pacientes: [Paciente]
     @Query private var citas: [Cita]
@@ -65,7 +64,7 @@ struct PerfilProfesionalView: View {
                     filaNavegacion(
                         destino: .miPerfil,
                         titulo: "Mi perfil",
-                        subtitulo: "Datos de contacto, foto y presencia",
+                        subtitulo: "Datos de contacto y redes sociales",
                         icono: "person.text.rectangle",
                         color: TemaSalud.primario
                     )
@@ -253,7 +252,7 @@ struct PerfilProfesionalView: View {
     }
 }
 
-// MARK: - 9.1 Mi Perfil (Contacto Interno vs Presencia Pública)
+// MARK: - 9.1 Mi Perfil (Datos de contacto y redes sociales)
 
 private struct MiPerfilSubvistaView: View {
     @AppStorage("prof_nombre") private var nombre = ""
@@ -280,7 +279,7 @@ private struct MiPerfilSubvistaView: View {
                     .keyboardType(.emailAddress)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                TextField("Teléfono / WhatsApp profesional", text: $telefono)
+                TextField("WhatsApp profesional", text: $telefono)
                     .keyboardType(.phonePad)
                 TextField("Dirección de atención presencial", text: $direccionConsulta)
                 TextField("Link habitual de videollamada", text: $linkReunionVirtual)
@@ -288,7 +287,7 @@ private struct MiPerfilSubvistaView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
             } header: {
-                Text("Atención y contacto")
+                Text("Datos de contacto")
             } footer: {
                 Text("Se usa en confirmaciones, recordatorios y en el encabezado de tus boletas.")
             }
@@ -305,7 +304,7 @@ private struct MiPerfilSubvistaView: View {
                 TextField("X (opcional)", text: $redX)
                     .textInputAutocapitalization(.never)
             } header: {
-                Text("Redes y firma pública")
+                Text("Redes sociales")
             } footer: {
                 Text("Opcional. Puedes mostrar estas redes en tu firma de mensajes y en tu Agenda online.")
             }
@@ -857,33 +856,65 @@ private struct SubvistaReglasReservaBookingView: View {
     var body: some View {
         Form {
             Section("Tiempos de reserva") {
-                Stepper(
-                    "Con cuánta anticipación mínima: \(draft.minNoticeHours) hrs",
-                    value: Binding(get: { draft.minNoticeHours }, set: { draft.minNoticeHours = $0; hayCambios = true }),
-                    in: 0...72, step: 1
+                ReglaTiempoCarruselRow(
+                    titulo: "Anticipación mínima",
+                    valorTexto: draft.minNoticeHours == 0
+                        ? "Sin mínimo"
+                        : SincroniaFormato.plural(draft.minNoticeHours, "hora antes", "horas antes"),
+                    seleccion: Binding(get: { draft.minNoticeHours }, set: { draft.minNoticeHours = $0 }),
+                    valores: Array(0...168),
+                    etiquetaValor: { h in
+                        h == 0 ? "Sin mínimo" : SincroniaFormato.plural(h, "hora antes", "horas antes")
+                    },
+                    alCambiar: { hayCambios = true }
                 )
-                Stepper(
-                    "Hasta cuántos días a futuro: \(draft.maxAdvanceDays) días",
-                    value: Binding(get: { draft.maxAdvanceDays }, set: { draft.maxAdvanceDays = $0; hayCambios = true }),
-                    in: 7...180, step: 7
+
+                ReglaTiempoCarruselRow(
+                    titulo: "Ventana futura",
+                    valorTexto: SincroniaFormato.plural(draft.maxAdvanceDays, "día", "días"),
+                    seleccion: Binding(get: { draft.maxAdvanceDays }, set: { draft.maxAdvanceDays = $0 }),
+                    valores: Array(1...365),
+                    etiquetaValor: { d in
+                        SincroniaFormato.plural(d, "día", "días")
+                    },
+                    alCambiar: { hayCambios = true }
                 )
-                Stepper(
-                    "Plazo mínimo para cancelar o cambiar: \(draft.cancelNoticeHours) hrs",
-                    value: Binding(get: { draft.cancelNoticeHours }, set: { draft.cancelNoticeHours = $0; hayCambios = true }),
-                    in: 0...72, step: 6
+
+                ReglaTiempoCarruselRow(
+                    titulo: "Cancelar o cambiar",
+                    valorTexto: draft.cancelNoticeHours < 0
+                        ? "Deshabilitado"
+                        : (draft.cancelNoticeHours == 0
+                           ? "Sin mínimo"
+                           : SincroniaFormato.plural(draft.cancelNoticeHours, "hora antes", "horas antes")),
+                    seleccion: Binding(get: { draft.cancelNoticeHours }, set: { draft.cancelNoticeHours = $0 }),
+                    valores: Array(-1...168),
+                    etiquetaValor: { h in
+                        if h < 0 { return "Deshabilitar cambios online" }
+                        if h == 0 { return "Sin anticipación (0 h)" }
+                        return SincroniaFormato.plural(h, "hora antes", "horas antes")
+                    },
+                    alCambiar: { hayCambios = true }
                 )
             }
 
             Section("Bloques de la agenda") {
-                Stepper(
-                    "Intervalo entre horarios: cada \(draft.slotStepMinutes) min",
-                    value: Binding(get: { draft.slotStepMinutes }, set: { draft.slotStepMinutes = $0; hayCambios = true }),
-                    in: 15...60, step: 15
+                ReglaTiempoCarruselRow(
+                    titulo: "Intervalo entre horarios",
+                    valorTexto: "Cada \(draft.slotStepMinutes) min",
+                    seleccion: Binding(get: { draft.slotStepMinutes }, set: { draft.slotStepMinutes = $0 }),
+                    valores: Array(1...120),
+                    etiquetaValor: { m in "Cada \(m) min" },
+                    alCambiar: { hayCambios = true }
                 )
-                Stepper(
-                    "Pausa entre sesiones: \(draft.bufferMinutes) min",
-                    value: Binding(get: { draft.bufferMinutes }, set: { draft.bufferMinutes = $0; hayCambios = true }),
-                    in: 0...30, step: 5
+
+                ReglaTiempoCarruselRow(
+                    titulo: "Pausa entre sesiones",
+                    valorTexto: draft.bufferMinutes == 0 ? "Sin pausa" : "\(draft.bufferMinutes) min",
+                    seleccion: Binding(get: { draft.bufferMinutes }, set: { draft.bufferMinutes = $0 }),
+                    valores: Array(0...120),
+                    etiquetaValor: { m in m == 0 ? "Sin pausa (0 min)" : "\(m) min" },
+                    alCambiar: { hayCambios = true }
                 )
             }
 
@@ -1510,8 +1541,6 @@ private struct MiSuscripcionSubvistaView: View {
             return "Tienes acceso completo a boletas SII, Agenda online y reportes."
         case .proCuentaNube:
             return "Suscripción PRO vinculada a tu cuenta Sincronía."
-        case .proDemo:
-            return "Funciones PRO habilitadas para probar el modo demostración."
         case .proSimuladoDebug:
             return "Simulación local de interfaz en compilación Debug."
         case .esencial:
@@ -1606,10 +1635,9 @@ private struct MiPreferenciasYDatosSubvistaView: View {
     }
 }
 
-// MARK: - 9.9 Ayuda (Onboarding, Modo Demo, Soporte y Privacidad Clara)
+// MARK: - 9.9 Ayuda (Onboarding, Soporte y Privacidad Clara)
 
 private struct MiAyudaSubvistaView: View {
-    @ObservedObject private var demoManager = SincroniaDemoManager.shared
     @State private var mostrarOnboarding = false
 
     private var versionTexto: String {
@@ -1620,43 +1648,25 @@ private struct MiAyudaSubvistaView: View {
 
     var body: some View {
         List {
-            Section("Primeros pasos y práctica") {
+            Section("Primeros pasos") {
                 Button {
                     mostrarOnboarding = true
                 } label: {
                     Label("Abrir asistente de configuración inicial", systemImage: "wand.and.stars")
                 }
-
-                if demoManager.modoDemoActivo {
-                    Button {
-                        demoManager.reiniciarDemo()
-                    } label: {
-                        Label("Reiniciar datos de demostración", systemImage: "arrow.counterclockwise")
-                    }
-                    Button(role: .destructive) {
-                        demoManager.desactivarModoDemo()
-                    } label: {
-                        Label("Salir del modo demostración", systemImage: "xmark.circle")
-                    }
-                } else {
-                    Button {
-                        demoManager.activarModoDemo()
-                    } label: {
-                        Label("Explorar modo demostración", systemImage: "play.circle")
-                    }
-                }
             }
 
-            Section("Soporte") {
-                Button {
-                    GestorCorreo.enviar(
-                        a: "soporte@appsincronia.cl",
-                        asunto: "Soporte Sincronía iOS (\(versionTexto))",
-                        cuerpo: "Hola equipo Sincronía,\n\nNecesito ayuda con:\n"
-                    )
-                } label: {
-                    Label("Escribir a soporte (soporte@appsincronia.cl)", systemImage: "envelope")
+            Section {
+                if let urlSoporte = URL(string: "https://www.appsincronia.cl/soporte#soporte") {
+                    Link(destination: urlSoporte) {
+                        Label("Formulario de contacto en appsincronia.cl", systemImage: "safari")
+                    }
                 }
+                Text("Escríbenos desde nuestro sitio web y responderemos directamente a tu correo.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } header: {
+                Text("Soporte")
             }
 
             Section("Privacidad y documentos legales") {

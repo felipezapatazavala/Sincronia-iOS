@@ -231,7 +231,6 @@ struct InicioView: View {
     @ObservedObject private var router = SincroniaNavegacionRouter.shared
     @ObservedObject private var storeManager = SincroniaStoreManager.shared
     @ObservedObject private var cloudManager = SincroniaCloudManager.shared
-    @ObservedObject private var demoManager = SincroniaDemoManager.shared
     @ObservedObject private var bookingCache = SincroniaBookingCache.shared
 
     @Query private var pacientes: [Paciente]
@@ -269,7 +268,7 @@ struct InicioView: View {
             horarioSemanalAgendaPublica: bookingCache.weeklyScheduleParaAnalitica,
             metaSemanalManual: metaHorasSemanales,
             configSII: ConfiguracionSIIEvaluacion.actualDesdePerfil(),
-            modoDemo: demoManager.modoDemoActivo,
+            modoDemo: false,
             ahora: now
         )
     }
@@ -309,7 +308,7 @@ struct InicioView: View {
     }
 
     private var necesitaConfigInicial: Bool {
-        guard !demoManager.modoDemoActivo, !ocultarAvisoConfig else { return false }
+        guard !ocultarAvisoConfig else { return false }
         let faltaNombre = PerfilStorage.nombre.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         return faltaNombre && pacientes.isEmpty && citas.isEmpty
     }
@@ -607,7 +606,7 @@ struct InicioView: View {
             pagosCita: pagosCita,
             paciente: pac,
             configSII: ConfiguracionSIIEvaluacion.actualDesdePerfil(),
-            modoDemo: demoManager.modoDemoActivo,
+            modoDemo: false,
             ahora: Date()
         )
 
@@ -801,11 +800,11 @@ struct InicioView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Agenda online")
                             .font(.subheadline.weight(.semibold))
-                        Text(linkCopiadoConfirmacion ? "Enlace copiado" : bookingCache.publicUrl.replacingOccurrences(of: "https://", with: ""))
-                            .font(.caption)
-                            .foregroundStyle(linkCopiadoConfirmacion ? TemaSalud.exito : .secondary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
+                        if linkCopiadoConfirmacion {
+                            Text("Enlace copiado")
+                                .font(.caption)
+                                .foregroundStyle(TemaSalud.exito)
+                        }
                     }
                     Spacer()
 

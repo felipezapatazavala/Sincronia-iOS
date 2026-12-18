@@ -9,7 +9,6 @@ struct PantallaBienvenidaOnboardingView: View {
     @ObservedObject private var cloudManager = SincroniaCloudManager.shared
     @ObservedObject private var calendarManager = SincroniaCalendarManager.shared
     @ObservedObject private var bookingCache = SincroniaBookingCache.shared
-    @ObservedObject private var demoManager = SincroniaDemoManager.shared
 
     var alFinalizar: () -> Void = {}
 
@@ -196,19 +195,18 @@ struct PantallaBienvenidaOnboardingView: View {
                 .buttonStyle(.plain)
 
                 Button {
-                    demoManager.activarModoDemo()
-                    finalizarAsistente()
+                    mostrarLoginSheet = true
                 } label: {
                     VStack(spacing: 4) {
                         HStack(spacing: 7) {
-                            Image(systemName: "play.circle.fill")
+                            Image(systemName: "person.crop.circle.badge.checkmark")
                                 .font(.headline)
-                            Text("Explorar modo demostración")
+                            Text("Ya tengo cuenta · Iniciar sesión")
                                 .font(.headline.bold())
                         }
                         .foregroundStyle(TemaSalud.primario)
 
-                        Text("Conoce la aplicación con datos ficticios")
+                        Text("Sincroniza tu consulta entre iPhone y Web")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
@@ -223,9 +221,16 @@ struct PantallaBienvenidaOnboardingView: View {
                     )
                 }
                 .buttonStyle(.plain)
+
+                Button("Omitir y configurar después") {
+                    finalizarAsistente()
+                }
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.secondary)
+                .padding(.top, 4)
             }
 
-            Text("Sin necesidad de ingresar datos de pacientes ni conectar tu cuenta SII para explorar.")
+            Text("Comienza gratis en Plan Esencial ($0) y recibe 30 días de prueba PRO al crear cuenta.")
                 .font(.footnote)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
@@ -304,14 +309,14 @@ struct PantallaBienvenidaOnboardingView: View {
                 itemGuia(
                     icono: "calendar.badge.clock",
                     color: TemaSalud.primario,
-                    titulo: "1. Agenda sin topes y recordatorios",
-                    detalle: "Organiza sesiones, bloquea horarios y envía recordatorios automáticos por WhatsApp o Correo."
+                    titulo: "1. Agenda flexible y recordatorios",
+                    detalle: "Elige duración exacta de 1 a 90 minutos, repite citas cada semana y envía avisos por WhatsApp o Correo."
                 )
                 itemGuia(
                     icono: "creditcard.fill",
                     color: TemaSalud.advertencia,
-                    titulo: "2. Deuda efectiva vs Ingresos proyectados",
-                    detalle: "Separa lo realizado pendiente de cobro de citas futuras y regulariza sesiones pasadas desde el aviso."
+                    titulo: "2. Cobros pendientes por paciente",
+                    detalle: "Ve el resumen por cobrar de un vistazo, despliega sesiones pendientes cuando lo necesites y confirma sesiones pasadas."
                 )
                 itemGuia(
                     icono: "doc.text.fill",
@@ -322,43 +327,15 @@ struct PantallaBienvenidaOnboardingView: View {
                 itemGuia(
                     icono: "globe",
                     color: TemaSalud.indigo,
-                    titulo: "4. Sitio Personal de Reservas Online",
-                    detalle: "Comparte tu enlace para que tus pacientes reserven hora directo según tu disponibilidad real."
+                    titulo: "4. Agenda online a tu medida",
+                    detalle: "Comparte tu enlace propio con reglas de reserva y bloques horarios configurables por minuto en carrusel."
                 )
                 itemGuia(
                     icono: "chart.bar.xaxis",
                     color: TemaSalud.primario,
-                    titulo: "5. Analítica Clínica y Capacidad",
-                    detalle: "Mide ocupación semanal de tus horas, ingreso promedio y tasa de cancelación."
+                    titulo: "5. Estadísticas e ingresos",
+                    detalle: "Sigue tus ingresos por período, retenciones, modalidades atendidas y tasa de cancelación."
                 )
-            }
-
-            SincroniaSeccionCard {
-                HStack(spacing: 10) {
-                    Image(systemName: "sparkles.rectangle.stack.fill")
-                        .font(.title3)
-                        .foregroundStyle(TemaSalud.primario)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Explora primero en Modo Demo")
-                            .font(.subheadline.bold())
-                        Text("Prueba toda la app con pacientes y boletas ficticias antes de ingresar datos reales o clave SII. Separado 100% de tus registros.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                Button {
-                    demoManager.activarModoDemo()
-                    finalizarAsistente()
-                } label: {
-                    Label("Probar ahora en Modo Demo", systemImage: "play.circle.fill")
-                        .font(.subheadline.bold())
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .background(TemaSalud.primario.opacity(0.14))
-                        .foregroundStyle(TemaSalud.primario)
-                        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-                }
-                .buttonStyle(.plain)
             }
 
             SincroniaSeccionCard {
@@ -410,8 +387,11 @@ struct PantallaBienvenidaOnboardingView: View {
 
                 campoOnboarding("Nombre completo", placeholder: "Ej: Dra. Camila Rojas", text: $nombre)
                 campoOnboarding("Especialidad / Profesión", placeholder: "Ej: Psicología Clínica, Fonoaudiología", text: $profesion)
-                campoOnboarding("Teléfono / WhatsApp profesional", placeholder: "+56 9 ...", text: $telefono, keyboard: .phonePad)
+                campoOnboarding("WhatsApp profesional", placeholder: "+56 9 ...", text: $telefono, keyboard: .phonePad)
                 campoOnboarding("Correo profesional", placeholder: "contacto@tuconsulta.cl", text: $correo, keyboard: .emailAddress, autocap: .never)
+                Text("Luego podrás completar tus datos de contacto y redes sociales en Mi consulta › Mi perfil.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             SincroniaSeccionCard {
@@ -630,21 +610,12 @@ struct PantallaBienvenidaOnboardingView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "crown.fill")
                         .foregroundStyle(TemaSalud.indigo)
-                    Text("30 días de prueba inicial incluidos")
+                    Text("30 días de prueba PRO disponibles")
                         .font(.subheadline.bold())
                 }
-                Text("Puedes usar agenda, pacientes y control de cobros desde ahora, o activar el Modo Demo con datos ficticios cuando quieras desde Mi Consulta.")
+                Text("Puedes usar agenda, pacientes sin duplicados por RUT y cobros pendientes desde ahora en Plan Esencial ($0), o crear tu Cuenta Sincronía para activar 30 días sin costo de boletas SII y Agenda online. Si necesitas ayuda, escríbenos en www.appsincronia.cl/soporte.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                Button {
-                    demoManager.activarModoDemo()
-                    finalizarAsistente()
-                } label: {
-                    Label("Explorar en Modo Demo", systemImage: "play.circle")
-                        .font(.subheadline.bold())
-                        .foregroundStyle(TemaSalud.primario)
-                }
-                .buttonStyle(.plain)
             }
         }
     }

@@ -239,9 +239,6 @@ enum GestorBoletas {
 
     static var textoEstadoResumen: String {
         let cloud = SincroniaCloudManager.shared
-        if SincroniaDemoManager.shared.modoDemoActivo {
-            return "Modo Demo · Prueba gratuita PRO simulada (30 días restantes) · Boletas SII ilimitadas"
-        }
         if cloud.esEnPruebaGratuita {
             return "Prueba gratuita PRO · \(cloud.textoTiempoRestantePrueba) · Boletas SII ilimitadas"
         }
@@ -975,7 +972,7 @@ enum PerfilStorage {
         let n = nombre.isEmpty ? "Tu Nombre Profesional" : nombre
         lineas.append(n)
         if !profesion.isEmpty { lineas.append(profesion) }
-        if !telefono.isEmpty { lineas.append("Tel / WhatsApp: \(telefono)") }
+        if !telefono.isEmpty { lineas.append("WhatsApp: \(telefono)") }
         if !correo.isEmpty { lineas.append("Correo: \(correo)") }
         
         var redes: [String] = []
@@ -992,7 +989,7 @@ enum PerfilStorage {
         lineas.append("—")
         lineas.append("◈ SINCRONÍA APP ◈")
         lineas.append("Plataforma de Gestión Clínica & Emisión BHE")
-        lineas.append("📲 Descarga la App en App Store: https://apps.apple.com/app/id6833744970")
+        lineas.append("🌐 www.appsincronia.cl")
         return lineas.joined(separator: "\n")
     }
     
@@ -1862,7 +1859,6 @@ enum PestañaApp: String, CaseIterable, Identifiable {
 struct ContentView: View {
     @Environment(\.modelContext) private var context
     @ObservedObject private var cloudManager = SincroniaCloudManager.shared
-    @ObservedObject private var demoManager = SincroniaDemoManager.shared
 
     @State private var pestañaActual: PestañaApp = {
         #if DEBUG
@@ -1884,38 +1880,6 @@ struct ContentView: View {
     
     var body: some View {
         VStack(spacing: 0) {
-            if demoManager.modoDemoActivo {
-                HStack(spacing: 8) {
-                    Image(systemName: "sparkles.rectangle.stack.fill")
-                        .font(.subheadline.bold())
-                    Text("Modo Demo (datos ficticios aislados)")
-                        .font(.footnote.bold())
-                        .lineLimit(1)
-                    Spacer(minLength: 4)
-                    Button("Reiniciar") {
-                        demoManager.reiniciarDemo()
-                    }
-                    .font(.footnote.bold())
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .tint(.white)
-
-                    Button("Salir") {
-                        demoManager.desactivarModoDemo()
-                    }
-                    .font(.footnote.bold())
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(.white)
-                    .foregroundStyle(TemaSalud.indigo)
-                    .clipShape(Capsule())
-                }
-                .foregroundStyle(.white)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(TemaSalud.indigo)
-            }
-
             ZStack {
                 switch pestañaActual {
                 case .inicio:
@@ -1938,7 +1902,7 @@ struct ContentView: View {
         .onAppear {
             #if DEBUG
             let args = ProcessInfo.processInfo.arguments
-            if !args.contains("--demo-screenshots") && !args.contains("--demo-empty") && haVistoOnboarding && !demoManager.modoDemoActivo {
+            if !args.contains("--demo-screenshots") && !args.contains("--demo-empty") && haVistoOnboarding {
                 GestorNotificaciones.solicitarPermiso()
             }
             #else
@@ -1946,7 +1910,7 @@ struct ContentView: View {
                 GestorNotificaciones.solicitarPermiso()
             }
             #endif
-            if !haVistoOnboarding && !demoManager.modoDemoActivo {
+            if !haVistoOnboarding {
                 mostrarOnboarding = true
             }
             if UIApplication.shared.supportsAlternateIcons, UIApplication.shared.alternateIconName != nil {
@@ -1960,16 +1924,13 @@ struct ContentView: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)) { _ in
-            guard !demoManager.modoDemoActivo else { return }
             cloudManager.programarSincronizacionPorCambios(context: context)
             SincroniaCalendarManager.shared.programarReconciliacion(context: context)
         }
         .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in
-            guard !demoManager.modoDemoActivo else { return }
             cloudManager.programarSincronizacionSiCambioPerfil(context: context)
         }
         .onChange(of: pestañaActual) { _, _ in
-            guard !demoManager.modoDemoActivo else { return }
             Task {
                 await cloudManager.sincronizarSiCorrespondePorTiempo(context: context, intervaloMinimo: 20)
             }
@@ -2469,24 +2430,6 @@ struct PantallaPaywallView: View {
                         }
                         .padding(12)
                         .background(TemaSalud.exito.opacity(0.11))
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                    } else if SincroniaDemoManager.shared.modoDemoActivo {
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack(spacing: 10) {
-                                Image(systemName: "sparkles.rectangle.stack.fill")
-                                    .font(.title3)
-                                    .foregroundStyle(TemaSalud.primario)
-                                Text("Modo Demo · Prueba gratuita PRO simulada (30 días restantes)")
-                                    .font(.subheadline.bold())
-                                    .foregroundStyle(.primary)
-                                Spacer(minLength: 0)
-                            }
-                            Text("Al crear tu cuenta real recibes 30 días sin costo con boletas SII ilimitadas; después eliges tu plan PRO o sigues gratis en Plan Esencial ($0).")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(12)
-                        .background(TemaSalud.primario.opacity(0.10))
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                     } else if cloudManager.trialBloqueadoPorRut && !storeManager.esUsuarioPro {
                         Text("La prueba gratuita de 30 días sin costo ya fue utilizada anteriormente para este RUT SII. Puedes activar Sincronía PRO con los precios promocionales vigentes:")

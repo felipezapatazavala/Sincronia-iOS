@@ -706,40 +706,6 @@ final class SincroniaBHEService {
         glosa: String,
         context: ModelContext
     ) async throws -> (folio: Int, pdfLocalURL: URL?, correoEnviado: Bool, detalleCorreo: String) {
-        if SincroniaDemoManager.shared.modoDemoActivo {
-            let folioDemo = Int.random(in: 510...989)
-            let regimen = PerfilStorage.regimenActivo
-            let desglose = pago.desgloseTributario
-
-            pago.boletaEmitida = true
-            pago.folioBoleta = folioDemo
-            pago.montoBruto = desglose.bruto
-            pago.retencionSII = desglose.retencion
-            pago.tipoDocumento = regimen.tipoDocumentoAPI
-            pago.tipoRetencion = regimen.tipoRetencionAPI
-            if pago.observacion.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || pago.observacion == "Transferencia confirmada" {
-                pago.observacion = "Boleta ficticia generada en Modo Demo"
-            }
-
-            let pdfURL = Self.obtenerOGenerarPDF(
-                para: pago,
-                paciente: nil,
-                receptor: receptor,
-                fechaReferencia: pago.fecha,
-                modalidad: nil
-            )
-            pago.urlPdfBoleta = pdfURL?.path ?? ""
-            _ = GestorBoletas.registrarEmision()
-            try? context.save()
-
-            return (
-                folio: folioDemo,
-                pdfLocalURL: pdfURL,
-                correoEnviado: false,
-                detalleCorreo: "Boleta ficticia N° \(folioDemo) generada en Modo Demo (sin conexión real al SII). Usa Correo o WhatsApp para probar el registro de envío."
-            )
-        }
-
         let regimen = PerfilStorage.regimenActivo
         let nombreProfesional = PerfilStorage.nombreEmisorTributario.trimmingCharacters(in: .whitespacesAndNewlines)
         let profesionProfesional = PerfilStorage.profesion.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -809,19 +775,6 @@ final class SincroniaBHEService {
         let folioAnterior = pago.folioBoleta
 
         if !soloRegistroLocal {
-            if SincroniaDemoManager.shared.modoDemoActivo {
-                limpiarPagoDespuesDeAnulacion(pago, context: context, revertirCupo: false)
-                let etiquetaFolio = folioAnterior.map { " N° \($0)" } ?? ""
-                return ResultadoAnulacionApp(
-                    anuladaInmediataEnSII: true,
-                    requiereConfirmacionReceptor: false,
-                    yaEstabaAnuladaEnSII: false,
-                    soloRegistroLocal: false,
-                    folioAnterior: folioAnterior,
-                    mensaje: "Boleta ficticia\(etiquetaFolio) anulada en Modo Demo (sin conexión real al SII). El pago volvió a 'Boleta pendiente'."
-                )
-            }
-
             guard GestorBoletas.puedeAnularBoleta else {
                 throw BHEClientError.requierePro(
                     "La anulación directa de boletas ante el SII requiere Sincronía PRO (incluido durante los primeros 30 días sin costo al crear cuenta). También puedes usar 'Solo restablecer estado local'."
@@ -974,7 +927,7 @@ final class SincroniaBHEService {
                 GestorBoletas.marcarCupoGratuitoAgotado()
                 #if DEBUG
                 if SincroniaStoreManager.shared.estaSimulandoProDebug && !SincroniaStoreManager.shared.tieneSuscripcionAppStoreActiva {
-                    alFallar("Simular PRO (Solo Debug) solo desbloquea la interfaz local.\n\nEl servidor validó tu cuenta real y respondió:\n\(msg)\n\nPara probar boletas reales desde Debug, usa una cuenta en prueba gratuita de 30 días, suscríbete usando StoreKit local (SincroniaProducts.storekit) o usa Modo Demo para boletas ficticias.")
+                    alFallar("Simular PRO (Solo Debug) solo desbloquea la interfaz local.\n\nEl servidor validó tu cuenta real y respondió:\n\(msg)\n\nPara probar boletas reales desde Debug, usa una cuenta en prueba gratuita de 30 días o suscríbete usando StoreKit local (SincroniaProducts.storekit).")
                     return
                 }
                 #endif
@@ -1141,7 +1094,7 @@ final class SincroniaBHEService {
             folio: folio,
             fechaEmision: pago.fecha,
             emisorNombre: emisorNombre.isEmpty ? "Profesional de Salud" : emisorNombre,
-            emisorRut: rutBase.isEmpty ? (SincroniaDemoManager.shared.modoDemoActivo ? "16.890.421-5" : "Sin RUT configurado") : rutBase,
+            emisorRut: rutBase.isEmpty ? "Sin RUT configurado" : rutBase,
             emisorGiro: PerfilStorage.profesion.isEmpty ? "Servicios profesionales de salud" : PerfilStorage.profesion,
             emisorEspecialidad: PerfilStorage.profesion,
             emisorDireccion: PerfilStorage.direccionConsulta.isEmpty ? "Santiago" : PerfilStorage.direccionConsulta,

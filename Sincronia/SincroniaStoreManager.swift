@@ -38,7 +38,6 @@ final class SincroniaStoreManager: ObservableObject {
     @Published private(set) var cloudAccountEsPro = false
 
     private var storeKitTienePro = false
-    private var demoModeProActivo = false
 
     var tieneSuscripcionAppStoreActiva: Bool {
         storeKitTienePro
@@ -303,19 +302,13 @@ final class SincroniaStoreManager: ObservableObject {
         recalcularEstadoPro(jwsCambio: false)
     }
 
-    func actualizarEstadoProModoDemo(_ activo: Bool) {
-        guard demoModeProActivo != activo else { return }
-        demoModeProActivo = activo
-        recalcularEstadoPro(jwsCambio: false)
-    }
-
     private func recalcularEstadoPro(jwsCambio: Bool) {
         #if DEBUG
         let demoFree = ProcessInfo.processInfo.arguments.contains("--demo-free")
         let simulado = !demoFree && UserDefaults.standard.bool(forKey: Self.keyDebugSimularPro)
-        let proActivo = demoModeProActivo || (!demoFree && (storeKitTienePro || simulado || cloudAccountEsPro))
+        let proActivo = !demoFree && (storeKitTienePro || simulado || cloudAccountEsPro)
         #else
-        let proActivo = demoModeProActivo || storeKitTienePro || cloudAccountEsPro
+        let proActivo = storeKitTienePro || cloudAccountEsPro
         #endif
 
         let estadoCambio = esUsuarioPro != proActivo || jwsCambio
@@ -344,7 +337,6 @@ final class SincroniaStoreManager: ObservableObject {
             planActivoID: planActivoID,
             cloudPlanRaw: cloudPlan,
             diasRestantesTrial: diasTrial,
-            demoActivo: demoModeProActivo || SincroniaDemoManager.shared.modoDemoActivo,
             simulacionDebugActiva: simDebug
         )
     }

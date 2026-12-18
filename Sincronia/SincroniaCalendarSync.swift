@@ -986,9 +986,9 @@ struct SincroniaConfiguracionCalendariosView: View {
             Section {
                 if !cloudManager.estaAutenticado {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Conecta Cuenta Sincronía para usar Google Calendar y enlace webcal")
+                        Text("Conecta Cuenta Sincronía para usar Google Calendar y tu enlace de calendario")
                             .font(.subheadline.bold())
-                        Text("La sincronización bidireccional con Google Calendar y los enlaces webcal (.ics) funcionan a través de tu Cuenta Sincronía en la nube.")
+                        Text("La sincronización bidireccional con Google Calendar y la suscripción privada a otros calendarios funcionan a través de tu Cuenta Sincronía en la nube.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         Button {
@@ -1111,9 +1111,13 @@ struct SincroniaConfiguracionCalendariosView: View {
             }
 
             if cloudManager.estaAutenticado, let status = calendarManager.cloudStatus {
-                Section("Enlace privado universal (.ics / webcal)") {
+                Section("Tu agenda en otros calendarios") {
+                    Text("Enlace personal de solo lectura para mostrar automáticamente tus sesiones de Sincronía en Apple Calendar, Outlook u otra app de calendario, sin duplicar eventos.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
                     Toggle(
-                        "Enlace privado activo",
+                        "Mantener enlace privado activo",
                         isOn: Binding(
                             get: { status.feedEnabled },
                             set: { nuevo in
@@ -1129,14 +1133,14 @@ struct SincroniaConfiguracionCalendariosView: View {
 
                     if status.feedEnabled, let webcalUrl = URL(string: status.feedUrlWebcal) {
                         Link(destination: webcalUrl) {
-                            Label("Suscribirse en Apple Calendar (.ics)", systemImage: "calendar.badge.plus")
+                            Label("Suscribirse en Apple Calendar", systemImage: "calendar.badge.plus")
                         }
                         Button {
                             UIPasteboard.general.string = status.feedUrlHttps
-                            avisoMensaje = "Enlace .ics copiado al portapapeles."
+                            avisoMensaje = "Enlace privado de calendario copiado al portapapeles."
                             mostrarAviso = true
                         } label: {
-                            Label("Copiar enlace .ics privado", systemImage: "doc.on.doc")
+                            Label("Copiar enlace privado", systemImage: "doc.on.doc")
                         }
                         Button {
                             Task {

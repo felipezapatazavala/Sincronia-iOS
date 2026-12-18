@@ -557,36 +557,56 @@ struct SincroniaBookingConfigView: View {
         }
 
         Section("Reglas y Preferencias de Reserva") {
-            Picker("Intervalo entre inicios", selection: d.slotStepMinutes) {
-                ForEach([15, 20, 30, 45, 50, 60], id: \.self) { m in
-                    Text("Cada \(m) min").tag(m)
-                }
-            }
-            Picker("Descanso entre sesiones (buffer)", selection: d.bufferMinutes) {
-                Text("Sin descanso (0 min)").tag(0)
-                ForEach([5, 10, 15, 20, 30], id: \.self) { m in
-                    Text("\(m) minutos").tag(m)
-                }
-            }
-            Picker("Anticipación mínima", selection: d.minNoticeHours) {
-                Text("Sin mínimo").tag(0)
-                ForEach([1, 2, 4, 12, 24, 48], id: \.self) { h in
-                    Text("\(h) hora(s) antes").tag(h)
-                }
-            }
-            Picker("Ventana futura visible", selection: d.maxAdvanceDays) {
-                ForEach([7, 14, 30, 45, 60, 90], id: \.self) { days in
-                    Text("Próximos \(days) días").tag(days)
-                }
-            }
-            Picker("Reagendar / cancelar online", selection: d.cancelNoticeHours) {
-                Text("Hasta 24 horas antes").tag(24)
-                Text("Hasta 12 horas antes").tag(12)
-                Text("Hasta 6 horas antes").tag(6)
-                Text("Hasta 2 horas antes").tag(2)
-                Text("Hasta 48 horas antes").tag(48)
-                Text("Deshabilitar cambios online").tag(-1)
-            }
+            ReglaTiempoCarruselRow(
+                titulo: "Intervalo entre inicios",
+                valorTexto: "Cada \(d.wrappedValue.slotStepMinutes) min",
+                seleccion: d.slotStepMinutes,
+                valores: Array(1...120),
+                etiquetaValor: { m in "Cada \(m) min" },
+                alCambiar: {}
+            )
+            ReglaTiempoCarruselRow(
+                titulo: "Descanso entre sesiones",
+                valorTexto: d.wrappedValue.bufferMinutes == 0 ? "Sin pausa" : "\(d.wrappedValue.bufferMinutes) min",
+                seleccion: d.bufferMinutes,
+                valores: Array(0...120),
+                etiquetaValor: { m in m == 0 ? "Sin pausa (0 min)" : "\(m) minutos" },
+                alCambiar: {}
+            )
+            ReglaTiempoCarruselRow(
+                titulo: "Anticipación mínima",
+                valorTexto: d.wrappedValue.minNoticeHours == 0
+                    ? "Sin mínimo"
+                    : SincroniaFormato.plural(d.wrappedValue.minNoticeHours, "hora antes", "horas antes"),
+                seleccion: d.minNoticeHours,
+                valores: Array(0...168),
+                etiquetaValor: { h in h == 0 ? "Sin mínimo" : SincroniaFormato.plural(h, "hora antes", "horas antes") },
+                alCambiar: {}
+            )
+            ReglaTiempoCarruselRow(
+                titulo: "Ventana futura visible",
+                valorTexto: SincroniaFormato.plural(d.wrappedValue.maxAdvanceDays, "día", "días"),
+                seleccion: d.maxAdvanceDays,
+                valores: Array(1...365),
+                etiquetaValor: { days in "Próximos \(SincroniaFormato.plural(days, "día", "días"))" },
+                alCambiar: {}
+            )
+            ReglaTiempoCarruselRow(
+                titulo: "Reagendar / cancelar online",
+                valorTexto: d.wrappedValue.cancelNoticeHours < 0
+                    ? "Deshabilitado"
+                    : (d.wrappedValue.cancelNoticeHours == 0
+                       ? "Sin mínimo"
+                       : SincroniaFormato.plural(d.wrappedValue.cancelNoticeHours, "hora antes", "horas antes")),
+                seleccion: d.cancelNoticeHours,
+                valores: Array(-1...168),
+                etiquetaValor: { h in
+                    if h < 0 { return "Deshabilitar cambios online" }
+                    if h == 0 { return "Sin anticipación (0 h)" }
+                    return "Hasta \(SincroniaFormato.plural(h, "hora", "horas")) antes"
+                },
+                alCambiar: {}
+            )
 
             Toggle("Exigir RUT chileno al reservar", isOn: d.requireRut)
             Toggle("Mostrar arancel referencial", isOn: d.showPrices)
@@ -866,30 +886,20 @@ struct HorarioSemanalAgendaEditor: View {
 
                 if activo {
                     ForEach(Array(ventanas.enumerated()), id: \.offset) { idx, win in
-                        HStack(spacing: 8) {
-                            DatePicker("", selection: bindingHora(dia: dia.key, idx: idx, esInicio: true), displayedComponents: .hourAndMinute)
-                                .labelsHidden()
-                            Text("a")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                            DatePicker("", selection: bindingHora(dia: dia.key, idx: idx, esInicio: false), displayedComponents: .hourAndMinute)
-                                .labelsHidden()
-                            Spacer()
-                            if ventanas.count > 1 {
-                                Button(role: .destructive) {
-                                    var list = schedule[dia.key] ?? []
-                                    if idx < list.count {
-                                        list.remove(at: idx)
-                                        schedule[dia.key] = list
-                                        onChange()
-                                    }
-                                } label: {
-                                    Image(systemName: "trash")
-                                        .foregroundStyle(TemaSalud.alerta)
+                        BloqueHorarioCarruselRow(
+                            titulo: "\(win.start) – \(win.end)",
+                            inicio: bindingHora(dia: dia.key, idx: idx, esInicio: true),
+                            fin: bindingHora(dia: dia.key, idx: idx, esInicio: false),
+                            puedeEliminar: ventanas.count > 1,
+                            alEliminar: {
+                                var list = schedule[dia.key] ?? []
+                                if idx < list.count {
+                                    list.remove(at: idx)
+                                    schedule[dia.key] = list
+                                    onChange()
                                 }
-                                .buttonStyle(.borderless)
                             }
-                        }
+                        )
                     }
 
                     if ventanas.count < 4 {
@@ -962,6 +972,101 @@ struct HorarioSemanalAgendaEditor: View {
 private extension Array {
     subscript(safe index: Int) -> Element? {
         indices.contains(index) ? self[index] : nil
+    }
+}
+
+struct ReglaTiempoCarruselRow: View {
+    let titulo: String
+    let valorTexto: String
+    @Binding var seleccion: Int
+    let valores: [Int]
+    let etiquetaValor: (Int) -> String
+    var alCambiar: () -> Void = {}
+
+    @State private var expandido = false
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $expandido) {
+            Picker(titulo, selection: Binding(
+                get: { seleccion },
+                set: { nuevo in
+                    seleccion = nuevo
+                    alCambiar()
+                }
+            )) {
+                ForEach(valores, id: \.self) { val in
+                    Text(etiquetaValor(val)).tag(val)
+                }
+            }
+            .pickerStyle(.wheel)
+            .frame(maxWidth: .infinity)
+            .frame(height: 150)
+            .clipped()
+        } label: {
+            LabeledContent(titulo, value: valorTexto)
+                .contentShape(Rectangle())
+        }
+    }
+}
+
+private struct BloqueHorarioCarruselRow: View {
+    let titulo: String
+    @Binding var inicio: Date
+    @Binding var fin: Date
+    let puedeEliminar: Bool
+    let alEliminar: () -> Void
+
+    @State private var expandido = false
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $expandido) {
+            VStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Inicio del bloque")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    DatePicker("Inicio", selection: $inicio, displayedComponents: .hourAndMinute)
+                        .datePickerStyle(.wheel)
+                        .labelsHidden()
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 120)
+                        .clipped()
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Término del bloque")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    DatePicker("Término", selection: $fin, displayedComponents: .hourAndMinute)
+                        .datePickerStyle(.wheel)
+                        .labelsHidden()
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 120)
+                        .clipped()
+                }
+
+                if puedeEliminar {
+                    Button(role: .destructive) {
+                        alEliminar()
+                    } label: {
+                        Label("Quitar este bloque", systemImage: "trash")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .buttonStyle(.borderless)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+            }
+            .padding(.vertical, 4)
+        } label: {
+            HStack {
+                Text(titulo)
+                    .font(.subheadline.weight(.medium).monospacedDigit())
+                Spacer()
+                Text("Elegir horas")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
     }
 }
 

@@ -206,7 +206,6 @@ enum PlanEfectivoCuenta: Equatable {
     case proAppStore(nombrePlan: String)
     case proPruebaGratuita(diasRestantes: Int?)
     case proCuentaNube
-    case proDemo
     case proSimuladoDebug
     case esencial
 
@@ -219,7 +218,6 @@ enum PlanEfectivoCuenta: Equatable {
             }
             return "Prueba PRO activa"
         case .proCuentaNube: return "Sincronía PRO"
-        case .proDemo: return "Sincronía PRO (Demo)"
         case .proSimuladoDebug: return "Simulación PRO (Solo Debug)"
         case .esencial: return "Esencial (Gratis)"
         }
@@ -228,7 +226,7 @@ enum PlanEfectivoCuenta: Equatable {
     var esProInterfaz: Bool {
         switch self {
         case .esencial: return false
-        case .proAppStore, .proPruebaGratuita, .proCuentaNube, .proDemo, .proSimuladoDebug: return true
+        case .proAppStore, .proPruebaGratuita, .proCuentaNube, .proSimuladoDebug: return true
         }
     }
 
@@ -242,7 +240,6 @@ enum PlanEfectivoCuenta: Equatable {
         planActivoID: String?,
         cloudPlanRaw: String?,
         diasRestantesTrial: Int?,
-        demoActivo: Bool,
         simulacionDebugActiva: Bool
     ) -> PlanEfectivoCuenta {
         if storeKitTienePro {
@@ -261,9 +258,6 @@ enum PlanEfectivoCuenta: Equatable {
         }
         if cloudLower == "pro" || cloudLower == "active" {
             return .proCuentaNube
-        }
-        if demoActivo {
-            return .proDemo
         }
         #if DEBUG
         if simulacionDebugActiva {
@@ -1286,6 +1280,82 @@ enum SincroniaPacientesDominio {
                 return a.fechaPrimeraSesion < b.fechaPrimeraSesion
             }
         }
+    }
+
+    /// Agrupa pacientes que comparten el mismo RUT canónico normalizado.
+    static func gruposDuplicadosPorRUT(en pacientes: [Paciente]) -> [(clave: String, pacientes: [Paciente])] {
+        let agrupados = Dictionary(grouping: pacientes.filter { !ValidadorRUT.claveCanonica($0.rut).isEmpty }) {
+            ValidadorRUT.claveCanonica($0.rut)
+        }
+        return agrupados
+            .filter { $0.value.count > 1 }
+            .map { (clave: $0.key, pacientes: $0.value.sorted { $0.fechaRegistro < $1.fechaRegistro }) }
+            .sorted { ($0.pacientes.first?.nombre ?? "") < ($1.pacientes.first?.nombre ?? "") }
+    }
+
+    /// Fusiona fichas duplicadas preservando citas, pagos y campos de contacto faltantes en el registro principal.
+    @discardableResult
+    static func fusionarPacientes(
+        grupo: [Paciente],
+        principal: Paciente,
+        citas: [Cita],
+        pagos: [Pago],
+        context: ModelContext
+    ) -> [UUID] {
+        let secundarios = grupo.filter { $0.id != principal.id }
+        guard !secundarios.isEmpty else { return [] }
+        let secIDs = Set(secundarios.map(\.id))
+
+        let fmtRut = ValidadorRUT.formatear(principal.rut)
+        if !fmtRut.isEmpty {
+            principal.rut = fmtRut
+        }
+
+        func rellenar(_ actual: inout String, candidatos: [String]) {
+            if !actual.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return }
+            if let primero = candidatos.first(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+                actual = primero.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+
+        rellenar(&principal.telefono, candidatos: secundarios.map(\.telefono))
+        rellenar(&principal.correo, candidatos: secundarios.map(\.correo))
+        rellenar(&principal.direccion, candidatos: secundarios.map(\.direccion))
+        rellenar(&principal.adultoResponsable, candidatos: secundarios.map(\.adultoResponsable))
+        rellenar(&principal.parentescoApoderado, candidatos: secundarios.map(\.parentescoApoderado))
+        rellenar(&principal.telefonoApoderado, candidatos: secundarios.map(\.telefonoApoderado))
+        rellenar(&principal.nombreBoleta, candidatos: secundarios.map(\.nombreBoleta))
+        rellenar(&principal.rutBoleta, candidatos: secundarios.map(\.rutBoleta))
+        rellenar(&principal.correoBoleta, candidatos: secundarios.map(\.correoBoleta))
+
+        principal.esActivo = principal.esActivo || secundarios.contains(where: \.esActivo)
+        principal.esMenorDeEdad = principal.esMenorDeEdad || secundarios.contains(where: \.esMenorDeEdad)
+        principal.boletaAOtro = principal.boletaAOtro || secundarios.contains(where: \.boletaAOtro)
+        if principal.valorSesion <= 0, let valorSec = secundarios.first(where: { $0.valorSesion > 0 })?.valorSesion {
+            principal.valorSesion = valorSec
+        }
+        if let minReg = ([principal.fechaRegistro] + secundarios.map(\.fechaRegistro)).min() {
+            principal.fechaRegistro = minReg
+        }
+        if let minPrim = ([principal.fechaPrimeraSesion] + secundarios.map(\.fechaPrimeraSesion)).min() {
+            principal.fechaPrimeraSesion = minPrim
+        }
+
+        for cita in citas where secIDs.contains(cita.pacienteID) || cita.pacienteID == principal.id {
+            cita.pacienteID = principal.id
+            cita.nombrePaciente = principal.nombre
+        }
+        for pago in pagos where secIDs.contains(pago.pacienteID) || pago.pacienteID == principal.id {
+            pago.pacienteID = principal.id
+            pago.nombrePaciente = principal.nombre
+        }
+
+        let idsEliminados = secundarios.map(\.id)
+        for sec in secundarios {
+            context.delete(sec)
+        }
+        try? context.save()
+        return idsEliminados
     }
 }
 

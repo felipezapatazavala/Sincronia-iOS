@@ -531,12 +531,6 @@ struct CorreoBoletaPresenterModifier: ViewModifier {
                 }
             }
             .alert("Enviar Boleta con PDF Adjunto", isPresented: $mostrarAvisoSinMail) {
-                if SincroniaDemoManager.shared.modoDemoActivo {
-                    Button("Simular envío por Correo (Demo)") {
-                        registrarEnvioEnContexto(pagoID: correoSinMailItem?.pagoID, canal: "Correo electrónico (Demo)")
-                        onSent?()
-                    }
-                }
                 if let url = correoSinMailItem?.archivoURL {
                     Button("Compartir PDF (Gmail / WhatsApp)") {
                         shareFileItem = ShareFileItem(pagoID: correoSinMailItem?.pagoID, url: url)
@@ -545,11 +539,9 @@ struct CorreoBoletaPresenterModifier: ViewModifier {
                 Button("Cerrar", role: .cancel) { }
             } message: {
                 Text(
-                    SincroniaDemoManager.shared.modoDemoActivo
-                        ? "Estás en Modo Demo. Puedes simular el envío por correo para marcar el documento como enviado o compartir el PDF ficticio."
-                        : "Copiamos el correo '\(correoSinMailItem?.destinatario ?? "")' al portapapeles.\n\n" +
-                        "Pulsa 'Compartir PDF' para adjuntar la boleta directo en tu app Gmail o WhatsApp y pega el correo.\n\n" +
-                        "Consejo: si agregas tu Gmail en Ajustes del iPhone > Apps > Mail > Cuentas, la app abrirá el correo listo con destinatario y PDF adjunto en 1 toque."
+                    "Copiamos el correo '\(correoSinMailItem?.destinatario ?? "")' al portapapeles.\n\n" +
+                    "Pulsa 'Compartir PDF' para adjuntar la boleta directo en tu app Gmail o WhatsApp y pega el correo.\n\n" +
+                    "Consejo: si agregas tu Gmail en Ajustes del iPhone > Apps > Mail > Cuentas, la app abrirá el correo listo con destinatario y PDF adjunto en 1 toque."
                 )
             }
     }

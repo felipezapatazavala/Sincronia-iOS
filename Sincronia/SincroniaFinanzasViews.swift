@@ -55,7 +55,6 @@ struct PagosView: View {
 
     @ObservedObject private var router = SincroniaNavegacionRouter.shared
     @ObservedObject private var storeManager = SincroniaStoreManager.shared
-    @ObservedObject private var demoManager = SincroniaDemoManager.shared
     @ObservedObject private var cloudManager = SincroniaCloudManager.shared
     @ObservedObject private var bookingCache = SincroniaBookingCache.shared
 
@@ -75,6 +74,7 @@ struct PagosView: View {
     @State private var mostrarPagosRecibidos = false
     @State private var mostrarGlosasBoleta = false
     @State private var mostrarPaywall = false
+    @State private var gruposPorCobrarExpandidos: Set<UUID> = []
 
     // Preview de cobro y envío
     @State private var contextoCobroPreview: ContextoEnvioCobro? = nil
@@ -120,7 +120,7 @@ struct PagosView: View {
             horarioSemanalAgendaPublica: bookingCache.weeklyScheduleParaAnalitica,
             metaSemanalManual: metaHorasSemanales,
             configSII: ConfiguracionSIIEvaluacion.actualDesdePerfil(),
-            modoDemo: demoManager.modoDemoActivo,
+            modoDemo: false,
             ahora: ahora
         )
     }
@@ -457,77 +457,81 @@ struct PagosView: View {
     @ViewBuilder
     private func tarjetaGrupoPorCobrar(_ grupo: GrupoCobroPaciente) -> some View {
         let desambiguador = grupo.paciente.flatMap { SincroniaPacientesDominio.desambiguadorSiHomomino($0, en: pacientes) }
+        let expandido = Binding<Bool>(
+            get: { gruposPorCobrarExpandidos.contains(grupo.id) },
+            set: { nuevo in
+                if nuevo {
+                    gruposPorCobrarExpandidos.insert(grupo.id)
+                } else {
+                    gruposPorCobrarExpandidos.remove(grupo.id)
+                }
+            }
+        )
 
-        SincroniaSeccionCard {
-            HStack(alignment: .center, spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(grupo.nombrePaciente)
-                        .font(.headline)
-                        .foregroundStyle(.primary)
+        return SincroniaSeccionCard {
+            DisclosureGroup(isExpanded: expandido) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Divider()
+
                     if let desambiguador {
                         Text(desambiguador)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
-                    Text(SincroniaFormato.plural(grupo.items.count, "sesión pendiente", "sesiones pendientes"))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+
+                    ForEach(grupo.items) { item in
+                        HStack(alignment: .center, spacing: 10) {
+                            Text("\(SincroniaFormato.fechaCompacta(item.cita.fecha)) · \(SincroniaFormato.hora(item.cita.fecha))")
+                                .font(.subheadline.weight(.medium))
+
+                            Spacer(minLength: 6)
+
+                            Text(SincroniaFormato.pesos(item.montoPendiente))
+                                .font(.subheadline.weight(.bold).monospacedDigit())
+                                .foregroundStyle(.primary)
+
+                            Button("Cobrar") {
+                                citaParaCobrar = item.cita
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+                            .tint(TemaSalud.primario)
+                        }
+                        .padding(.vertical, 3)
+                    }
+
+                    Button {
+                        contextoCobroPreview = ContextoEnvioCobro(
+                            paciente: grupo.paciente,
+                            nombreFallback: grupo.nombrePaciente,
+                            items: grupo.items,
+                            totalPendiente: grupo.totalPendiente
+                        )
+                    } label: {
+                        Label("Enviar cobro", systemImage: "paperplane")
+                            .font(.subheadline.weight(.medium))
+                            .frame(maxWidth: .infinity, minHeight: 38)
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(TemaSalud.indigo)
                 }
-                Spacer(minLength: 8)
-                Text(SincroniaFormato.pesos(grupo.totalPendiente))
-                    .font(.title3.bold().monospacedDigit())
-                    .foregroundStyle(TemaSalud.advertencia)
-            }
-
-            Divider()
-
-            ForEach(grupo.items) { item in
+                .padding(.top, 4)
+            } label: {
                 HStack(alignment: .center, spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("\(SincroniaFormato.fechaCompacta(item.cita.fecha)) · \(SincroniaFormato.hora(item.cita.fecha))")
-                            .font(.subheadline.weight(.medium))
-                        HStack(spacing: 6) {
-                            Text(item.cita.modalidad.rawValue)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            if item.esSaldoParcial {
-                                Text("· Saldo pendiente (abonado \(SincroniaFormato.pesos(item.totalPagado)))")
-                                    .font(.caption)
-                                    .foregroundStyle(TemaSalud.advertencia)
-                            }
-                        }
+                        Text(grupo.nombrePaciente)
+                            .font(.headline)
+                            .foregroundStyle(.primary)
+                        Text(SincroniaFormato.plural(grupo.items.count, "sesión pendiente", "sesiones pendientes"))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
-
-                    Spacer(minLength: 6)
-
-                    Text(SincroniaFormato.pesos(item.montoPendiente))
-                        .font(.subheadline.weight(.bold).monospacedDigit())
-                        .foregroundStyle(.primary)
-
-                    Button("Cobrar") {
-                        citaParaCobrar = item.cita
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                    .tint(TemaSalud.primario)
+                    Spacer(minLength: 8)
+                    Text(SincroniaFormato.pesos(grupo.totalPendiente))
+                        .font(.title3.bold().monospacedDigit())
+                        .foregroundStyle(TemaSalud.advertencia)
                 }
-                .padding(.vertical, 4)
             }
-
-            Button {
-                contextoCobroPreview = ContextoEnvioCobro(
-                    paciente: grupo.paciente,
-                    nombreFallback: grupo.nombrePaciente,
-                    items: grupo.items,
-                    totalPendiente: grupo.totalPendiente
-                )
-            } label: {
-                Label("Enviar cobro", systemImage: "paperplane")
-                    .font(.subheadline.weight(.medium))
-                    .frame(maxWidth: .infinity, minHeight: 38)
-            }
-            .buttonStyle(.bordered)
-            .tint(TemaSalud.indigo)
         }
     }
 
@@ -1051,7 +1055,7 @@ struct ModalRevisionEmisionBoletaView: View {
     private var faltantes: FaltantesDatosBoleta? {
         ConfiguracionSIIEvaluacion.actualDesdePerfil().validarParaPaciente(
             paciente,
-            modoDemo: SincroniaDemoManager.shared.modoDemoActivo
+            modoDemo: false
         )
     }
 
@@ -1165,12 +1169,10 @@ struct ModalRevisionEmisionBoletaView: View {
                     }
                     .disabled(emitiendo || faltantes != nil)
 
-                    if !SincroniaDemoManager.shared.modoDemoActivo {
-                        Button("Emitir en modo asistido (sii.cl)") {
-                            abrirModoAsistido()
-                        }
-                        .disabled(emitiendo || faltantes != nil)
+                    Button("Emitir en modo asistido (sii.cl)") {
+                        abrirModoAsistido()
                     }
+                    .disabled(emitiendo || faltantes != nil)
                 }
             }
             .navigationTitle("Revisar boleta")
@@ -2365,7 +2367,6 @@ struct VistaGraficosIngresos: View {
     var alRegularizarPasadas: (() -> Void)? = nil
 
     @ObservedObject private var router = SincroniaNavegacionRouter.shared
-    @ObservedObject private var demoManager = SincroniaDemoManager.shared
     @ObservedObject private var bookingCache = SincroniaBookingCache.shared
 
     @Query(sort: \Pago.fecha, order: .reverse) private var pagos: [Pago]
@@ -2380,7 +2381,6 @@ struct VistaGraficosIngresos: View {
     @State private var fechaAncla: Date = Date()
     @State private var barraSeleccionada: PuntoSerieIngresos? = nil
     @State private var mostrarDetallePromedio = false
-    @State private var mostrarCapacidad = false
     @State private var reporteExportar: ContextoReporteAnalitica? = nil
 
     // Grupos desplegables colapsados por defecto (§8.4)
@@ -2403,7 +2403,7 @@ struct VistaGraficosIngresos: View {
             horarioSemanalAgendaPublica: bookingCache.weeklyScheduleParaAnalitica,
             metaSemanalManual: metaHorasSemanales,
             configSII: ConfiguracionSIIEvaluacion.actualDesdePerfil(),
-            modoDemo: demoManager.modoDemoActivo,
+            modoDemo: false,
             ahora: Date()
         )
     }
@@ -2434,9 +2434,6 @@ struct VistaGraficosIngresos: View {
         }
         .sheet(item: $reporteExportar) { contexto in
             ExportarReporteAnaliticasView(contexto: contexto)
-        }
-        .sheet(isPresented: $mostrarCapacidad) {
-            ModalCapacidadHorariaCompactoView(metaHorasSemanales: $metaHorasSemanales)
         }
         .alert("Cómo se calcula el promedio", isPresented: $mostrarDetallePromedio) {
             Button("Entendido", role: .cancel) {}
@@ -2740,21 +2737,6 @@ struct VistaGraficosIngresos: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Divider()
                     let a = resumen.analiticaClinica
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Actividad de la consulta")
-                                .font(.subheadline.weight(.semibold))
-                            Text("\(AnaliticaClinicaCalculator.formatearHoras(a.horasRealizadas)) hrs realizadas de \(AnaliticaClinicaCalculator.formatearHoras(a.horasDisponiblesPeriodoTotal)) hrs disponibles · Ocupación \(AnaliticaClinicaCalculator.formatearPorcentaje(a.ocupacionEfectivaPct))")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Button("Meta") {
-                            mostrarCapacidad = true
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                    }
 
                     HStack {
                         Text("Cancelaciones e inasistencias")
@@ -2774,31 +2756,6 @@ struct VistaGraficosIngresos: View {
                         }
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    }
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Próximas sesiones del período (\(resumen.futurasPeriodo.count))")
-                            .font(.subheadline.weight(.medium))
-                        if resumen.futurasPeriodo.isEmpty {
-                            Text("No hay sesiones futuras agendadas en este período.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        } else {
-                            ForEach(resumen.futurasPeriodo.prefix(8)) { item in
-                                HStack {
-                                    Text("\(SincroniaFormato.fechaCompacta(item.cita.fecha)) · \(SincroniaFormato.hora(item.cita.fecha))")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                    Text(item.paciente?.nombre ?? item.cita.nombrePaciente)
-                                        .font(.caption.weight(.medium))
-                                        .lineLimit(1)
-                                    Spacer()
-                                    Text(item.yaPagada ? "Pagada" : SincroniaFormato.pesos(item.montoPrevisto))
-                                        .font(.caption.bold().monospacedDigit())
-                                        .foregroundStyle(item.yaPagada ? TemaSalud.exito : .secondary)
-                                }
-                            }
-                        }
                     }
                 }
                 .padding(.top, 6)
@@ -2919,33 +2876,5 @@ struct VistaGraficosIngresos: View {
             tasaCancelacionPct: a.tasaCancelacionPct,
             promedioBrutoPorSesion: resumen.promedioPorSesionRealizada ?? 0
         )
-    }
-}
-
-private struct ModalCapacidadHorariaCompactoView: View {
-    @Binding var metaHorasSemanales: Double
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section("Horas semanales disponibles") {
-                    Stepper(value: $metaHorasSemanales, in: 1...80, step: 1) {
-                        Text("\(Int(metaHorasSemanales)) horas por semana")
-                            .font(.headline.monospacedDigit())
-                    }
-                    Text("Si tienes tu horario semanal configurado en Mi consulta › Agenda online, Sincronía usará ese horario real automáticamente.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .navigationTitle("Capacidad semanal")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Listo") { dismiss() }
-                }
-            }
-        }
     }
 }

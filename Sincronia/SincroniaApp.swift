@@ -6,78 +6,11 @@ enum SincroniaEstadoDatos {
     static var cloudKitConfiguradoEnProyecto = false
 }
 
-@MainActor
-final class SincroniaDemoManager: ObservableObject {
-    static let shared = SincroniaDemoManager()
-
-    @Published var modoDemoActivo: Bool = false
-    @Published private(set) var sesionDemoID: UUID = UUID()
-    private(set) var contenedorDemo: ModelContainer?
-
-    private struct PerfilSnapshot {
-        let nombre: String
-        let profesion: String
-        let correo: String
-        let telefono: String
-        let direccion: String
-        let linkVirtual: String
-    }
-    private var snapshotReal: PerfilSnapshot?
-
-    private init() {}
-
-    func activarModoDemo() {
-        if snapshotReal == nil {
-            snapshotReal = PerfilSnapshot(
-                nombre: PerfilStorage.nombre,
-                profesion: PerfilStorage.profesion,
-                correo: PerfilStorage.correo,
-                telefono: PerfilStorage.telefono,
-                direccion: PerfilStorage.direccionConsulta,
-                linkVirtual: PerfilStorage.linkReunionVirtual
-            )
-        }
-        guard let container = try? ModelContainer(
-            for: Schema([Paciente.self, Cita.self, Pago.self, BloqueoAgenda.self]),
-            configurations: [ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)]
-        ) else { return }
-
-        SincroniaDemoSeeder.aplicarDatosDemo(
-            en: container.mainContext,
-            esModoDemoAislado: true
-        )
-        contenedorDemo = container
-        sesionDemoID = UUID()
-        modoDemoActivo = true
-        SincroniaStoreManager.shared.actualizarEstadoProModoDemo(true)
-    }
-
-    func reiniciarDemo() {
-        activarModoDemo()
-    }
-
-    func desactivarModoDemo() {
-        modoDemoActivo = false
-        SincroniaStoreManager.shared.actualizarEstadoProModoDemo(false)
-        contenedorDemo = nil
-        if let snap = snapshotReal {
-            PerfilStorage.nombre = snap.nombre
-            PerfilStorage.profesion = snap.profesion
-            PerfilStorage.correo = snap.correo
-            PerfilStorage.telefono = snap.telefono
-            PerfilStorage.direccionConsulta = snap.direccion
-            PerfilStorage.linkReunionVirtual = snap.linkVirtual
-            snapshotReal = nil
-        }
-    }
-}
-
 @main
 struct SincroniaApp: App {
     @StateObject private var storeManager = SincroniaStoreManager.shared
     @StateObject private var cloudManager = SincroniaCloudManager.shared
     @StateObject private var calendarManager = SincroniaCalendarManager.shared
-    @StateObject private var demoManager = SincroniaDemoManager.shared
     @AppStorage(AparienciaApp.defaultsKey) private var aparienciaRaw = AparienciaApp.system.rawValue
     @Environment(\.scenePhase) private var scenePhase
     private let modelContainer: ModelContainer
@@ -112,24 +45,17 @@ struct SincroniaApp: App {
     }
 
     var body: some Scene {
-        let contenedorActivo = demoManager.modoDemoActivo
-            ? (demoManager.contenedorDemo ?? modelContainer)
-            : modelContainer
-
         WindowGroup {
             ContentView()
-                .id(demoManager.modoDemoActivo ? "demo-\(demoManager.sesionDemoID.uuidString)" : "real")
                 .tint(TemaSalud.primario)
                 .preferredColorScheme((AparienciaApp(rawValue: aparienciaRaw) ?? .system).colorScheme)
                 .environmentObject(storeManager)
                 .environmentObject(cloudManager)
                 .environmentObject(calendarManager)
-                .environmentObject(demoManager)
-                .modelContainer(contenedorActivo)
+                .modelContainer(modelContainer)
                 .task {
                     await storeManager.prepararTienda()
                     cloudManager.actualizarEstadoProLocalInicialSiAplica()
-                    guard !demoManager.modoDemoActivo else { return }
                     GestorNotificaciones.reprogramarRecordatorioInactividad(context: modelContainer.mainContext)
                     if cloudManager.estaAutenticado {
                         try? await cloudManager.sincronizarAhora(context: modelContainer.mainContext, silencioso: true)
@@ -140,7 +66,6 @@ struct SincroniaApp: App {
                     if nuevaFase == .active {
                         Task {
                             await storeManager.actualizarEntitlements()
-                            guard !demoManager.modoDemoActivo else { return }
                             GestorNotificaciones.reprogramarRecordatorioInactividad(context: modelContainer.mainContext)
                             if cloudManager.estaAutenticado {
                                 try? await cloudManager.sincronizarAhora(context: modelContainer.mainContext, silencioso: true)
@@ -148,7 +73,6 @@ struct SincroniaApp: App {
                             await calendarManager.reconciliarTodo(context: modelContainer.mainContext)
                         }
                     } else if nuevaFase == .background {
-                        guard !demoManager.modoDemoActivo else { return }
                         GestorNotificaciones.reprogramarRecordatorioInactividad(context: modelContainer.mainContext)
                     }
                 }
@@ -185,6 +109,7 @@ struct SincroniaApp: App {
     }
 }
 
+#if DEBUG
 @MainActor
 enum SincroniaDemoSeeder {
     static func aplicarDatosDemo(en context: ModelContext, esModoDemoAislado: Bool = false) {
@@ -410,3 +335,4 @@ enum SincroniaDemoSeeder {
         try? context.save()
     }
 }
+#endif

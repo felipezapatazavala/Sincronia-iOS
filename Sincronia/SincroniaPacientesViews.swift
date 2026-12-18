@@ -7,7 +7,6 @@ import UIKit
 
 struct PacientesView: View {
     @Environment(\.modelContext) private var context
-    @ObservedObject private var demoManager = SincroniaDemoManager.shared
 
     @Query(sort: \Paciente.nombre) private var pacientes: [Paciente]
     @Query(sort: \Cita.fecha, order: .reverse) private var citas: [Cita]
@@ -58,13 +57,7 @@ struct PacientesView: View {
     }
 
     private var gruposDuplicadosPorRUT: [(clave: String, pacientes: [Paciente])] {
-        let agrupados = Dictionary(grouping: pacientes.filter { !ValidadorRUT.claveCanonica($0.rut).isEmpty }) {
-            ValidadorRUT.claveCanonica($0.rut)
-        }
-        return agrupados
-            .filter { $0.value.count > 1 }
-            .map { (clave: $0.key, pacientes: $0.value) }
-            .sorted { ($0.pacientes.first?.nombre ?? "") < ($1.pacientes.first?.nombre ?? "") }
+        SincroniaPacientesDominio.gruposDuplicadosPorRUT(en: pacientes)
     }
 
     private var deudaPorPacienteID: [UUID: Int] {
@@ -244,7 +237,7 @@ struct PacientesView: View {
                 }
             }
             .sheet(isPresented: $mostrarDuplicados) {
-                DuplicatePatientsSheetView(gruposDuplicados: gruposDuplicadosPorRUT)
+                DuplicatePatientsSheetView()
             }
             .sheet(item: $archivoCompartir) { paquete in
                 ActivityShareSheet(items: paquete.urls)
@@ -812,7 +805,6 @@ struct DetallePacienteView: View {
 
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
-    @ObservedObject private var demoManager = SincroniaDemoManager.shared
 
     @Query(sort: \Cita.fecha, order: .reverse) private var todasLasCitas: [Cita]
     @Query(sort: \Pago.fecha, order: .reverse) private var todosLosPagos: [Pago]
@@ -1105,7 +1097,7 @@ struct DetallePacienteView: View {
             pagosCita: pagosPorCita[cita.id] ?? [],
             paciente: paciente,
             configSII: ConfiguracionSIIEvaluacion.actualDesdePerfil(),
-            modoDemo: demoManager.modoDemoActivo,
+            modoDemo: false,
             ahora: Date()
         )
         Button {
@@ -1157,15 +1149,30 @@ struct DetallePacienteView: View {
 // MARK: - Duplicados por RUT
 
 struct DuplicatePatientsSheetView: View {
-    let gruposDuplicados: [(clave: String, pacientes: [Paciente])]
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
+    @Query(sort: \Paciente.nombre) private var pacientes: [Paciente]
     @Query private var citas: [Cita]
     @Query private var pagos: [Pago]
+
+    @State private var principalPorGrupo: [String: UUID] = [:]
+    @State private var mensajeFusion: String? = nil
+
+    private var gruposDuplicados: [(clave: String, pacientes: [Paciente])] {
+        SincroniaPacientesDominio.gruposDuplicadosPorRUT(en: pacientes)
+    }
 
     var body: some View {
         NavigationStack {
             List {
+                if let msg = mensajeFusion {
+                    Section {
+                        Label(msg, systemImage: "checkmark.circle.fill")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(TemaSalud.exito)
+                    }
+                }
+
                 if gruposDuplicados.isEmpty {
                     ContentUnavailableView(
                         "Sin duplicados por RUT",
@@ -1174,22 +1181,54 @@ struct DuplicatePatientsSheetView: View {
                     )
                 } else {
                     ForEach(gruposDuplicados, id: \.clave) { grupo in
-                        Section("RUT \(ValidadorRUT.formatear(grupo.pacientes.first?.rut ?? grupo.clave))") {
+                        let principalElegido = principalSeleccionado(para: grupo)
+                        Section {
                             ForEach(grupo.pacientes) { pac in
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(pac.nombre)
-                                        .font(.headline)
-                                    Text("\(pac.modalidad.rawValue) · \(SincroniaFormato.pesos(pac.valorSesion))")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
+                                let esPrincipal = pac.id == principalElegido?.id
+                                let nCitas = citas.filter { $0.pacienteID == pac.id }.count
+                                let nPagos = pagos.filter { $0.pacienteID == pac.id }.count
+                                Button {
+                                    principalPorGrupo[grupo.clave] = pac.id
+                                } label: {
+                                    HStack(spacing: 10) {
+                                        Image(systemName: esPrincipal ? "checkmark.circle.fill" : "circle")
+                                            .font(.title3)
+                                            .foregroundStyle(esPrincipal ? TemaSalud.primario : .secondary)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            HStack(spacing: 6) {
+                                                Text(pac.nombre)
+                                                    .font(.headline)
+                                                    .foregroundStyle(.primary)
+                                                if esPrincipal {
+                                                    Text("Principal")
+                                                        .font(.caption2.bold())
+                                                        .padding(.horizontal, 6)
+                                                        .padding(.vertical, 2)
+                                                        .background(TemaSalud.primario.opacity(0.14))
+                                                        .foregroundStyle(TemaSalud.primario)
+                                                        .clipShape(Capsule())
+                                                }
+                                            }
+                                            Text("\(pac.modalidad.rawValue) · \(SincroniaFormato.pesos(pac.valorSesion)) · \(nCitas) citas · \(nPagos) pagos")
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        Spacer()
+                                    }
                                 }
+                                .buttonStyle(.plain)
                             }
-                            if let principal = grupo.pacientes.first, grupo.pacientes.count > 1 {
+                            if let principal = principalElegido, grupo.pacientes.count > 1 {
                                 Button("Combinar fichas en \(principal.nombre)") {
                                     combinar(grupo: grupo.pacientes, principal: principal)
                                 }
                                 .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(TemaSalud.primario)
                             }
+                        } header: {
+                            Text("RUT \(ValidadorRUT.formatear(grupo.pacientes.first?.rut ?? grupo.clave))")
+                        } footer: {
+                            Text("Toca la ficha que deseas conservar como principal antes de combinar. Las citas, pagos y datos de contacto faltantes se reunirán en ella.")
                         }
                     }
                 }
@@ -1204,26 +1243,42 @@ struct DuplicatePatientsSheetView: View {
         }
     }
 
+    private func principalSeleccionado(para grupo: (clave: String, pacientes: [Paciente])) -> Paciente? {
+        if let idGuardado = principalPorGrupo[grupo.clave],
+           let encontrado = grupo.pacientes.first(where: { $0.id == idGuardado }) {
+            return encontrado
+        }
+        return grupo.pacientes.max { a, b in
+            let scoreA = citas.filter { $0.pacienteID == a.id }.count + pagos.filter { $0.pacienteID == a.id }.count
+            let scoreB = citas.filter { $0.pacienteID == b.id }.count + pagos.filter { $0.pacienteID == b.id }.count
+            if scoreA != scoreB { return scoreA < scoreB }
+            return a.fechaRegistro > b.fechaRegistro
+        } ?? grupo.pacientes.first
+    }
+
     private func combinar(grupo: [Paciente], principal: Paciente) {
-        let secundarios = grupo.filter { $0.id != principal.id }
-        let secIDs = Set(secundarios.map(\.id))
-        for cita in citas where secIDs.contains(cita.pacienteID) {
-            cita.pacienteID = principal.id
-            cita.nombrePaciente = principal.nombre
-        }
-        for pago in pagos where secIDs.contains(pago.pacienteID) {
-            pago.pacienteID = principal.id
-            pago.nombrePaciente = principal.nombre
-        }
         let principalID = principal.id.uuidString
-        let secIDsList = secundarios.map(\.id.uuidString)
-        for sec in secundarios {
-            context.delete(sec)
+        let nombrePrincipal = principal.nombre
+        SincroniaCloudManager.shared.iniciarFusionPacientesLocal()
+        let idsEliminados = SincroniaPacientesDominio.fusionarPacientes(
+            grupo: grupo,
+            principal: principal,
+            citas: citas,
+            pagos: pagos,
+            context: context
+        )
+        let secIDsList = idsEliminados.map(\.uuidString)
+        guard !secIDsList.isEmpty else {
+            SincroniaCloudManager.shared.finalizarSoloBanderaFusionSiVacio()
+            return
         }
-        try? context.save()
-        SincroniaCloudManager.shared.programarSincronizacionPorCambios(context: context)
+        mensajeFusion = "Fichas combinadas en \(nombrePrincipal)."
         Task {
-            await SincroniaCloudManager.shared.sincronizarFusionPacientesRemota(primaryId: principalID, secondaryIds: secIDsList)
+            await SincroniaCloudManager.shared.finalizarFusionPacientesYSincronizar(
+                primaryId: principalID,
+                secondaryIds: secIDsList,
+                context: context
+            )
         }
     }
 }
