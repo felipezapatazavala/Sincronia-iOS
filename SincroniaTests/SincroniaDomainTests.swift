@@ -404,4 +404,34 @@ final class SincroniaDomainTests: XCTestCase {
         XCTAssertNil(cfgValida.validarParaPaciente(pac), "e-Boleta sin boletaAOtro no exige RUT receptor")
         _ = configEBoleta
     }
+
+    func testDuracionLibre1a90MinutosYExportacionSinNotasClinicas() throws {
+        let pac = Paciente(nombre: "Test Duración", rut: "16.420.315-8", valorSesion: 30000)
+        context.insert(pac)
+
+        let inicio1Min = santiago(2026, 12, 18, 9, 0)
+        let c1Min = Cita(pacienteID: pac.id, nombrePaciente: pac.nombre, fecha: inicio1Min, duracion: 1)
+        let c5Min = Cita(pacienteID: pac.id, nombrePaciente: pac.nombre, fecha: santiago(2026, 12, 18, 9, 5), duracion: 5)
+        let c90Min = Cita(pacienteID: pac.id, nombrePaciente: pac.nombre, fecha: santiago(2026, 12, 18, 10, 0), duracion: 90)
+        context.insert(c1Min)
+        context.insert(c5Min)
+        context.insert(c90Min)
+        try context.save()
+
+        // 1 min ending at 09:01 must not collide with 09:05, and 5 min ending at 09:10 collides with 09:07
+        XCTAssertNil(
+            Cita.encontrarTopeHorario(en: [c1Min], inicio: santiago(2026, 12, 18, 9, 5), duracionMinutos: 5),
+            "Cita de 1 min no debe ser tratada como de 15 min para solapamientos"
+        )
+        XCTAssertNotNil(
+            Cita.encontrarTopeHorario(en: [c5Min], inicio: santiago(2026, 12, 18, 9, 7), duracionMinutos: 10),
+            "Cita superpuesta dentro de los 5 min debe detectar tope"
+        )
+        XCTAssertEqual(SincroniaReglasSesion.fechaFin(c1Min), santiago(2026, 12, 18, 9, 1))
+        XCTAssertEqual(SincroniaReglasSesion.fechaFin(c90Min), santiago(2026, 12, 18, 11, 30))
+
+        let urls = try GestorExportacionSincronia.generarArchivos(formato: .citasCSV, pacientes: [pac], citas: [c1Min], pagos: [])
+        let csv = try String(contentsOf: urls[0], encoding: .utf8)
+        XCTAssertFalse(csv.contains("Notas Clinicas"), "El CSV exportado no debe incluir columna de Notas Clinicas")
+    }
 }

@@ -337,14 +337,14 @@ extension Cita {
         duracionMinutos: Int,
         excluyendoCitaID: UUID? = nil
     ) -> Cita? {
-        let finNuevo = inicio.addingTimeInterval(TimeInterval(duracionMinutos * 60))
+        let finNuevo = inicio.addingTimeInterval(TimeInterval(max(1, duracionMinutos) * 60))
         return citas.first { existente in
             if let excluyendoCitaID, existente.id == excluyendoCitaID {
                 return false
             }
             guard existente.estado != .cancelada else { return false }
             let inicioExistente = existente.fecha
-            let finExistente = inicioExistente.addingTimeInterval(TimeInterval(existente.duracion * 60))
+            let finExistente = inicioExistente.addingTimeInterval(TimeInterval(max(1, existente.duracion) * 60))
             return inicio < finExistente && inicioExistente < finNuevo
         }
     }

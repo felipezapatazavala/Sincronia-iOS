@@ -1660,7 +1660,7 @@ private struct MiAyudaSubvistaView: View {
             }
 
             Section("Privacidad y documentos legales") {
-                Text("En este iPhone tus notas clínicas y respaldo local permanecen en el almacenamiento privado de tu app y tu clave tributaria SII se cifra en el Llavero del sistema. Si activas cuenta en la nube o Agenda online, los datos de agenda y facturación elegidos se sincronizan con appsincronia.cl.")
+                Text("En este iPhone tu respaldo local y tus datos de pacientes, agenda y cobros permanecen en el almacenamiento privado de tu app y tu clave tributaria SII se cifra en el Llavero del sistema. Si activas cuenta en la nube o Agenda online, los datos de agenda y facturación elegidos se sincronizan con appsincronia.cl.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
 

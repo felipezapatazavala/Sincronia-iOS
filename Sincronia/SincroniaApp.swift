@@ -332,13 +332,13 @@ enum SincroniaDemoSeeder {
         }
 
         // Citas de Hoy
-        let cHoy1 = Cita(pacienteID: pSofia.id, nombrePaciente: pSofia.nombre, fecha: hora(inicioHoy, 9, 30), modalidad: .presencial, estado: .realizada, notas: "Sesión de seguimiento")
-        let cHoy2 = Cita(pacienteID: pMatias.id, nombrePaciente: pMatias.nombre, fecha: hora(inicioHoy, 11, 0), modalidad: .online, estado: .realizada, notas: "Control mensual", linkReunion: "https://meet.google.com/sin-cro-nia")
-        let cHoy3 = Cita(pacienteID: pValentina.id, nombrePaciente: pValentina.nombre, fecha: hora(inicioHoy, 15, 0), modalidad: .presencial, estado: .realizada, notas: "Evaluación clínica")
+        let cHoy1 = Cita(pacienteID: pSofia.id, nombrePaciente: pSofia.nombre, fecha: hora(inicioHoy, 9, 30), duracion: 50, modalidad: .presencial, estado: .realizada)
+        let cHoy2 = Cita(pacienteID: pMatias.id, nombrePaciente: pMatias.nombre, fecha: hora(inicioHoy, 11, 0), duracion: 50, modalidad: .online, estado: .realizada, linkReunion: "https://meet.google.com/sin-cro-nia")
+        let cHoy3 = Cita(pacienteID: pValentina.id, nombrePaciente: pValentina.nombre, fecha: hora(inicioHoy, 15, 0), duracion: 50, modalidad: .presencial, estado: .realizada)
         let manana = cal.date(byAdding: .day, value: 1, to: inicioHoy) ?? inicioHoy
         let pasadoManana = cal.date(byAdding: .day, value: 2, to: inicioHoy) ?? inicioHoy
-        let cHoy4 = Cita(pacienteID: pLucas.id, nombrePaciente: pLucas.nombre, fecha: hora(manana, 17, 30), modalidad: .presencial, estado: .agendada, notas: "Sesión futura agendada")
-        let cFut2 = Cita(pacienteID: pSofia.id, nombrePaciente: pSofia.nombre, fecha: hora(pasadoManana, 10, 0), modalidad: .presencial, estado: .agendada, notas: "Próximo control")
+        let cHoy4 = Cita(pacienteID: pLucas.id, nombrePaciente: pLucas.nombre, fecha: hora(manana, 17, 30), duracion: 50, modalidad: .presencial, estado: .agendada)
+        let cFut2 = Cita(pacienteID: pSofia.id, nombrePaciente: pSofia.nombre, fecha: hora(pasadoManana, 10, 0), duracion: 50, modalidad: .presencial, estado: .agendada)
 
         for c in [cHoy1, cHoy2, cHoy3, cHoy4, cFut2] { context.insert(c) }
         crearPago(paciente: pSofia, cita: cHoy1, fecha: hora(inicioHoy, 10, 35), folio: 148, enviadoCanal: "Correo electrónico")
@@ -361,9 +361,9 @@ enum SincroniaDemoSeeder {
         let cPend1 = Cita(pacienteID: pAntonia.id, nombrePaciente: pAntonia.nombre, fecha: hora(hace3Dias, 16, 0), modalidad: .online, estado: .realizada, linkReunion: "https://meet.google.com/sin-cro-nia")
         let cPend2 = Cita(pacienteID: pAntonia.id, nombrePaciente: pAntonia.nombre, fecha: hora(hace7Dias, 16, 0), modalidad: .online, estado: .realizada, linkReunion: "https://meet.google.com/sin-cro-nia")
         let cPend3 = Cita(pacienteID: pSebastian.id, nombrePaciente: pSebastian.nombre, fecha: hora(ayer, 18, 0), modalidad: .online, estado: .realizada, linkReunion: "https://meet.google.com/sin-cro-nia")
-        let cPasadaSinConfirmar1 = Cita(pacienteID: pLucas.id, nombrePaciente: pLucas.nombre, fecha: hora(ayer, 10, 0), modalidad: .presencial, estado: .agendada, notas: "Pendiente de regularizar")
-        let cPasadaSinConfirmar2 = Cita(pacienteID: pValentina.id, nombrePaciente: pValentina.nombre, fecha: hora(hace2Dias, 17, 0), modalidad: .presencial, estado: .agendada, notas: "Pendiente de confirmar")
-        let cCancelada = Cita(pacienteID: pMatias.id, nombrePaciente: pMatias.nombre, fecha: hora(hace3Dias, 11, 0), modalidad: .online, estado: .cancelada, notas: "Reagendada por paciente")
+        let cPasadaSinConfirmar1 = Cita(pacienteID: pLucas.id, nombrePaciente: pLucas.nombre, fecha: hora(ayer, 10, 0), duracion: 50, modalidad: .presencial, estado: .agendada)
+        let cPasadaSinConfirmar2 = Cita(pacienteID: pValentina.id, nombrePaciente: pValentina.nombre, fecha: hora(hace2Dias, 17, 0), duracion: 50, modalidad: .presencial, estado: .agendada)
+        let cCancelada = Cita(pacienteID: pMatias.id, nombrePaciente: pMatias.nombre, fecha: hora(hace3Dias, 11, 0), duracion: 50, modalidad: .online, estado: .cancelada)
         for c in [cPend1, cPend2, cPend3, cPasadaSinConfirmar1, cPasadaSinConfirmar2, cCancelada] { context.insert(c) }
 
         // Pagos y boletas adicionales dentro del mes actual

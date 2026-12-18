@@ -173,7 +173,7 @@ struct CitaBackup: Codable {
     var duracion: Int
     var modalidad: String
     var estado: String
-    var notas: String
+    var notas: String? = nil
     var linkReunion: String
     var cobrarInasistencia: Bool? = nil
 }
@@ -567,7 +567,7 @@ enum GestorExportacionSincronia {
                 duracion: item.duracion,
                 modalidad: modal,
                 estado: estado,
-                notas: item.notas,
+                notas: "",
                 linkReunion: item.linkReunion,
                 cobrarInasistencia: item.cobrarInasistencia ?? false
             )
@@ -720,7 +720,7 @@ enum GestorExportacionSincronia {
                 duracion: $0.duracion,
                 modalidad: $0.modalidad.rawValue,
                 estado: $0.estado.rawValue,
-                notas: $0.notas,
+                notas: nil,
                 linkReunion: $0.linkReunion,
                 cobrarInasistencia: $0.cobrarInasistencia
             )
@@ -806,7 +806,7 @@ enum GestorExportacionSincronia {
 
         let encabezados = [
             "Fecha", "Hora", "Paciente", "Duracion Min", "Modalidad",
-            "Estado Cita", "Estado Financiero", "Folio SII", "Notas Clinicas",
+            "Estado Cita", "Estado Financiero", "Folio SII",
             "Link Reunion", "ID Cita", "ID Paciente"
         ]
         var filas: [String] = [encabezados.map(escaparCSV).joined(separator: ",")]
@@ -836,7 +836,6 @@ enum GestorExportacionSincronia {
                 c.estado.rawValue,
                 estadoFinanciero,
                 pago?.folioBoleta.map { String($0) } ?? "",
-                c.notas,
                 c.linkReunion,
                 c.id.uuidString,
                 c.pacienteID.uuidString
@@ -2212,7 +2211,7 @@ struct ExportarRespaldoView: View {
                         }
                     }
 
-                    Text("Exporta en cualquier momento tu directorio de contactos, historial de agenda, notas clínicas, pagos y boletas SII en formatos estándar CSV, Excel (.xlsx), PDF o JSON para respaldar o migrar a otra plataforma.")
+                    Text("Exporta en cualquier momento tu directorio de contactos, historial de agenda, pagos y boletas SII en formatos estándar CSV, Excel (.xlsx), PDF o JSON para respaldar o migrar a otra plataforma.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -2284,7 +2283,7 @@ struct ExportarRespaldoView: View {
                 )
                 botonExportarFila(
                     titulo: "Agenda y Citas (.csv / Excel)",
-                    subtitulo: "Sesiones, notas clínicas y estado de cobro/boleta",
+                    subtitulo: "Sesiones y estado de cobro/boleta",
                     icono: "calendar.badge.clock",
                     color: TemaSalud.indigo,
                     formato: .citasCSV

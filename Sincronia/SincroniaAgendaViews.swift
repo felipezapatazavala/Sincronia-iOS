@@ -51,6 +51,7 @@ struct AgendaView: View {
     @State private var borradorNuevaCita: BorradorNuevaCitaAgenda? = nil
     @State private var contextoBloqueo: ContextoBloqueoAgendaSheet? = nil
     @State private var citaSeleccionada: Cita? = nil
+    @State private var citaParaRepetir: Cita? = nil
     @State private var grupoSuperpuestoSeleccionado: BloqueHorarioAgrupado? = nil
     @State private var mostrarCalendarios = false
     @State private var mostrarRecordatoriosDia = false
@@ -152,6 +153,9 @@ struct AgendaView: View {
             }
             .sheet(item: $citaSeleccionada) { cita in
                 DetalleCitaView(cita: cita)
+            }
+            .sheet(item: $citaParaRepetir) { cita in
+                RepetirCitaSemanalModalView(cita: cita)
             }
             .sheet(item: $grupoSuperpuestoSeleccionado) { grupo in
                 ModalSesionesSuperpuestasSheet(
@@ -413,6 +417,7 @@ struct AgendaView: View {
                 modoDemo: demoManager.modoDemoActivo,
                 permiteColumnasLadoALado: sizeClass == .regular,
                 alTocarCita: { cita in citaSeleccionada = cita },
+                alRepetirCita: { cita in citaParaRepetir = cita },
                 alTocarGrupoSuperpuesto: { grupo in grupoSuperpuestoSeleccionado = grupo },
                 alTocarBloqueo: { bloqueo in
                     contextoBloqueo = ContextoBloqueoAgendaSheet(fecha: bloqueo.fechaInicio, hora: nil, bloqueoExistente: bloqueo)
@@ -519,6 +524,18 @@ struct AgendaView: View {
                 }
             }
             .buttonStyle(.plain)
+            .contextMenu {
+                Button {
+                    citaSeleccionada = cita
+                } label: {
+                    Label("Ver detalle", systemImage: "info.circle")
+                }
+                Button {
+                    citaParaRepetir = cita
+                } label: {
+                    Label("Repetir semanalmente", systemImage: "repeat")
+                }
+            }
         }
     }
 
@@ -638,6 +655,7 @@ private struct AgendaDiaTimelineView: View {
     let modoDemo: Bool
     let permiteColumnasLadoALado: Bool
     let alTocarCita: (Cita) -> Void
+    let alRepetirCita: (Cita) -> Void
     let alTocarGrupoSuperpuesto: (BloqueHorarioAgrupado) -> Void
     let alTocarBloqueo: (BloqueoAgenda) -> Void
     let alTocarHorarioLibre: (String) -> Void
@@ -867,6 +885,18 @@ private struct AgendaDiaTimelineView: View {
             .shadow(color: .black.opacity(0.04), radius: 2, y: 1)
         }
         .buttonStyle(.plain)
+        .contextMenu {
+            Button {
+                alTocarCita(cita)
+            } label: {
+                Label("Ver detalle", systemImage: "info.circle")
+            }
+            Button {
+                alRepetirCita(cita)
+            } label: {
+                Label("Repetir semanalmente", systemImage: "repeat")
+            }
+        }
     }
 
     private func offsetY(para fecha: Date) -> CGFloat {
@@ -1169,7 +1199,6 @@ struct FormularioCitaView: View {
     @State private var duracion: Int = 50
     @State private var modalidad: ModalidadAtencion = .presencial
     @State private var linkReunion: String = ""
-    @State private var notas: String = ""
     @State private var repetirSemanas: Int = 1 // 1 = no repetir
 
     // Controles secundarios desplegables (§6)
@@ -1240,12 +1269,11 @@ struct FormularioCitaView: View {
                     DatePicker("Fecha y hora", selection: $fechaHora, displayedComponents: [.date, .hourAndMinute])
 
                     Picker("Duración", selection: $duracion) {
-                        Text("30 min").tag(30)
-                        Text("45 min").tag(45)
-                        Text("50 min").tag(50)
-                        Text("60 min").tag(60)
-                        Text("90 min").tag(90)
+                        ForEach(1...90, id: \.self) { minutos in
+                            Text("\(minutos) min").tag(minutos)
+                        }
                     }
+                    .pickerStyle(.menu)
 
                     Picker("Modalidad", selection: $modalidad) {
                         ForEach(ModalidadAtencion.allCases) { m in
@@ -1256,13 +1284,14 @@ struct FormularioCitaView: View {
                 }
 
                 Section {
-                    DisclosureGroup("Repetición, enlace y notas", isExpanded: $mostrarOpcionesAdicionales) {
+                    DisclosureGroup("Repetición y enlace", isExpanded: $mostrarOpcionesAdicionales) {
                         Picker("Repetir semanalmente", selection: $repetirSemanas) {
                             Text("Solo esta sesión").tag(1)
-                            Text("2 semanas").tag(2)
-                            Text("4 semanas").tag(4)
-                            Text("8 semanas").tag(8)
+                            ForEach(2...24, id: \.self) { semanas in
+                                Text("\(semanas) semanas").tag(semanas)
+                            }
                         }
+                        .pickerStyle(.menu)
 
                         if modalidad == .online {
                             TextField("Enlace de videollamada (opcional)", text: $linkReunion)
@@ -1270,9 +1299,6 @@ struct FormularioCitaView: View {
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
                         }
-
-                        TextField("Notas de la sesión (opcional)", text: $notas, axis: .vertical)
-                            .lineLimit(2...5)
                     }
                 }
 
@@ -1309,7 +1335,7 @@ struct FormularioCitaView: View {
             }
             .sheet(isPresented: $mostrarNuevoPaciente) {
                 FormularioPacienteView(alGuardar: { nuevo in
-                    // Preserva fechaHora, duracion y notas elegidas por el profesional (§6)
+                    // Preserva fechaHora y duracion elegidas por el profesional (§6)
                     pacienteID = nuevo.id
                     modalidad = nuevo.modalidad
                 })
@@ -1392,18 +1418,18 @@ struct FormularioCitaView: View {
 
         guardando = true
         let linkFinal = modalidad == .online ? linkReunion.trimmingCharacters(in: .whitespacesAndNewlines) : ""
-        let notasLimpias = notas.trimmingCharacters(in: .whitespacesAndNewlines)
 
         for idx in 0..<max(1, repetirSemanas) {
-            let fechaSesion = cal.date(byAdding: .day, value: idx * 7, to: fechaHora) ?? fechaHora.addingTimeInterval(TimeInterval(idx * 7 * 86400))
+            let fechaSesion = cal.date(byAdding: .weekOfYear, value: idx, to: fechaHora)
+                ?? fechaHora.addingTimeInterval(TimeInterval(idx * 7 * 86400))
             let nueva = Cita(
                 pacienteID: pac.id,
                 nombrePaciente: pac.nombre,
                 fecha: fechaSesion,
-                duracion: duracion,
+                duracion: min(90, max(1, duracion)),
                 modalidad: modalidad,
                 estado: .agendada,
-                notas: notasLimpias,
+                notas: "",
                 linkReunion: linkFinal
             )
             context.insert(nueva)
@@ -1491,6 +1517,8 @@ struct DetalleCitaView: View {
     @Query private var pagos: [Pago]
 
     @State private var mostrarReagendar = false
+    @State private var mostrarRepetirSemanal = false
+    @State private var resultadoRepeticionMensaje: String? = nil
     @State private var mostrarFormularioPago = false
     @State private var pagoParaRevisionBoleta: Pago? = nil
     @State private var pagoParaDetalle: Pago? = nil
@@ -1503,7 +1531,8 @@ struct DetalleCitaView: View {
     @State private var mostrarOpcionesInasistencia = false
     @State private var confirmarEliminar = false
     @State private var mostrarPaywall = false
-    @State private var notasEditable = ""
+    @State private var yaCargadoDetalle = false
+    @State private var duracionEditable: Int = 50
     @State private var modalidadEditable: ModalidadAtencion = .presencial
     @State private var linkEditable = ""
 
@@ -1540,6 +1569,18 @@ struct DetalleCitaView: View {
                                 deshacer(snap)
                             }
                             .font(.caption.bold())
+                        }
+                    }
+                }
+
+                if let msgRep = resultadoRepeticionMensaje {
+                    Section {
+                        HStack(spacing: 8) {
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(TemaSalud.exito)
+                            Text(msgRep)
+                                .font(.caption)
+                                .foregroundStyle(.primary)
                         }
                     }
                 }
@@ -1593,6 +1634,12 @@ struct DetalleCitaView: View {
                     }
 
                     Button {
+                        mostrarRepetirSemanal = true
+                    } label: {
+                        Label("Repetir semanalmente", systemImage: "repeat")
+                    }
+
+                    Button {
                         prepararRecordatorio()
                     } label: {
                         Label("Enviar recordatorio por WhatsApp", systemImage: "message")
@@ -1607,15 +1654,32 @@ struct DetalleCitaView: View {
                     }
                 }
 
-                // Notas y edición secundaria
-                Section("Notas y detalles") {
+                // Detalles editables de la sesión
+                Section("Detalles de la sesión") {
+                    Picker("Duración", selection: $duracionEditable) {
+                        ForEach(1...90, id: \.self) { minutos in
+                            Text("\(minutos) min").tag(minutos)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .onChange(of: duracionEditable) { _, nueva in
+                        guard yaCargadoDetalle, cita.duracion != nueva else { return }
+                        cita.duracion = nueva
+                        GestorNotificaciones.cancelar(citaID: cita.id)
+                        if cita.estado == .agendada {
+                            GestorNotificaciones.programar(cita: cita)
+                        }
+                        try? context.save()
+                        SincroniaCloudManager.shared.programarSincronizacionPorCambios(context: context)
+                    }
+
                     Picker("Modalidad", selection: $modalidadEditable) {
                         ForEach(ModalidadAtencion.allCases) { m in
                             Text(m.rawValue).tag(m)
                         }
                     }
                     .onChange(of: modalidadEditable) { _, nueva in
-                        guard cita.modalidad != nueva else { return }
+                        guard yaCargadoDetalle, cita.modalidad != nueva else { return }
                         cita.modalidad = nueva
                         try? context.save()
                         SincroniaCloudManager.shared.programarSincronizacionPorCambios(context: context)
@@ -1627,19 +1691,12 @@ struct DetalleCitaView: View {
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .onChange(of: linkEditable) { _, nuevo in
-                                guard cita.linkReunion != nuevo else { return }
+                                guard yaCargadoDetalle, cita.linkReunion != nuevo else { return }
                                 cita.linkReunion = nuevo
                                 try? context.save()
                                 SincroniaCloudManager.shared.programarSincronizacionPorCambios(context: context)
                             }
                     }
-
-                    TextField("Notas clínicas", text: $notasEditable, axis: .vertical)
-                        .lineLimit(2...5)
-                        .onChange(of: notasEditable) { _, nuevas in
-                            cita.notas = nuevas
-                            try? context.save()
-                        }
                 }
 
                 // Pago vinculado si existe
@@ -1681,9 +1738,10 @@ struct DetalleCitaView: View {
                 }
             }
             .onAppear {
-                notasEditable = cita.notas
+                duracionEditable = min(90, max(1, cita.duracion))
                 modalidadEditable = cita.modalidad
                 linkEditable = cita.linkReunion
+                yaCargadoDetalle = true
             }
             .confirmationDialog("Asistencia: No asistió", isPresented: $mostrarOpcionesInasistencia, titleVisibility: .visible) {
                 Button("No asistió · Sin cobro") {
@@ -1705,7 +1763,14 @@ struct DetalleCitaView: View {
                 Button("Cancelar", role: .cancel) {}
             }
             .sheet(isPresented: $mostrarReagendar) {
-                ReagendarCitaModalView(cita: cita)
+                ReagendarCitaModalView(cita: cita) { _ in
+                    duracionEditable = min(90, max(1, cita.duracion))
+                }
+            }
+            .sheet(isPresented: $mostrarRepetirSemanal) {
+                RepetirCitaSemanalModalView(cita: cita) { cantidadCreada in
+                    resultadoRepeticionMensaje = "Se programaron \(SincroniaFormato.plural(cantidadCreada, "sesión semanal", "sesiones semanales"))."
+                }
             }
             .sheet(isPresented: $mostrarFormularioPago) {
                 FormularioPagoView(citaPreseleccionada: cita)
@@ -1937,12 +2002,11 @@ struct ReagendarCitaModalView: View {
                 Section("Nuevo horario") {
                     DatePicker("Fecha y hora", selection: $nuevaFecha, displayedComponents: [.date, .hourAndMinute])
                     Picker("Duración", selection: $nuevaDuracion) {
-                        Text("30 min").tag(30)
-                        Text("45 min").tag(45)
-                        Text("50 min").tag(50)
-                        Text("60 min").tag(60)
-                        Text("90 min").tag(90)
+                        ForEach(1...90, id: \.self) { minutos in
+                            Text("\(minutos) min").tag(minutos)
+                        }
                     }
+                    .pickerStyle(.menu)
                 }
 
                 Section {
@@ -1961,7 +2025,7 @@ struct ReagendarCitaModalView: View {
             }
             .onAppear {
                 nuevaFecha = cita.fecha
-                nuevaDuracion = cita.duracion
+                nuevaDuracion = min(90, max(1, cita.duracion))
             }
             .alert(
                 avisoTope?.tituloBanner ?? "Tope de horario",
@@ -1976,20 +2040,21 @@ struct ReagendarCitaModalView: View {
     }
 
     private func guardar(forzar: Bool) {
+        let duracionFinal = min(90, max(1, nuevaDuracion))
         if !forzar,
            let tope = encontrarTopeHorarioAgenda(
             en: citas,
             bloqueos: bloqueos,
             externos: SincroniaCalendarManager.shared.externalBusyEvents,
             inicio: nuevaFecha,
-            duracionMinutos: nuevaDuracion,
+            duracionMinutos: duracionFinal,
             excluyendoCitaID: cita.id
            ) {
             avisoTope = tope
             return
         }
         cita.fecha = nuevaFecha
-        cita.duracion = nuevaDuracion
+        cita.duracion = duracionFinal
         if cita.estado == .cancelada {
             cita.estado = .agendada
         }
@@ -1998,6 +2063,210 @@ struct ReagendarCitaModalView: View {
         try? context.save()
         SincroniaCloudManager.shared.programarSincronizacionPorCambios(context: context)
         alReagendar?(nuevaFecha)
+        dismiss()
+    }
+}
+
+private struct OcurrenciaSemanalPlaneada: Identifiable {
+    let id: Int
+    let fecha: Date
+    let yaAgendadaMismoPaciente: Bool
+    let conflictoMensaje: String?
+
+    var disponible: Bool {
+        !yaAgendadaMismoPaciente && conflictoMensaje == nil
+    }
+}
+
+struct RepetirCitaSemanalModalView: View {
+    let cita: Cita
+    var alRepetir: ((Int) -> Void)? = nil
+
+    @Environment(\.modelContext) private var context
+    @Environment(\.dismiss) private var dismiss
+    @Query private var citas: [Cita]
+    @Query private var bloqueos: [BloqueoAgenda]
+    @Query private var pacientes: [Paciente]
+
+    @State private var cantidadSemanas: Int = 4
+    @State private var comenzarDesdeProximaFutura: Bool = true
+    @State private var omitirConTope: Bool = true
+    @State private var guardando = false
+
+    private let cal = SincroniaFormato.calendarioConsulta
+
+    private var pacienteNombre: String {
+        pacientes.first(where: { $0.id == cita.pacienteID })?.nombre ?? cita.nombrePaciente
+    }
+
+    private var semanaSiguienteEsPasada: Bool {
+        guard let sig = cal.date(byAdding: .weekOfYear, value: 1, to: cita.fecha) else { return false }
+        return sig < Date()
+    }
+
+    private var primeraFechaObjetivo: Date {
+        let baseSiguiente = cal.date(byAdding: .weekOfYear, value: 1, to: cita.fecha)
+            ?? cita.fecha.addingTimeInterval(7 * 86400)
+        guard semanaSiguienteEsPasada && comenzarDesdeProximaFutura else {
+            return baseSiguiente
+        }
+        let ahora = Date()
+        var semanas = max(1, Int(floor(ahora.timeIntervalSince(cita.fecha) / (7 * 86400))))
+        var candidata = cal.date(byAdding: .weekOfYear, value: semanas, to: cita.fecha) ?? baseSiguiente
+        while candidata < ahora && semanas < 520 {
+            semanas += 1
+            candidata = cal.date(byAdding: .weekOfYear, value: semanas, to: cita.fecha) ?? candidata.addingTimeInterval(7 * 86400)
+        }
+        return candidata
+    }
+
+    private var ocurrenciasPlaneadas: [OcurrenciaSemanalPlaneada] {
+        let duracionCita = max(1, cita.duracion)
+        let externos = SincroniaCalendarManager.shared.externalBusyEvents
+        let inicio = primeraFechaObjetivo
+        return (0..<cantidadSemanas).map { idx in
+            let fecha = cal.date(byAdding: .weekOfYear, value: idx, to: inicio)
+                ?? inicio.addingTimeInterval(TimeInterval(idx * 7 * 86400))
+            let yaMismo = citas.contains {
+                $0.estado != .cancelada
+                    && $0.pacienteID == cita.pacienteID
+                    && abs($0.fecha.timeIntervalSince(fecha)) < 60
+            }
+            let topeMsg: String? = yaMismo
+                ? "Ya existe una sesión agendada en este horario"
+                : encontrarTopeHorarioAgenda(
+                    en: citas,
+                    bloqueos: bloqueos,
+                    externos: externos,
+                    inicio: fecha,
+                    duracionMinutos: duracionCita
+                )?.mensajeCorto
+            return OcurrenciaSemanalPlaneada(
+                id: idx,
+                fecha: fecha,
+                yaAgendadaMismoPaciente: yaMismo,
+                conflictoMensaje: topeMsg
+            )
+        }
+    }
+
+    private var ocurrenciasACrear: [OcurrenciaSemanalPlaneada] {
+        ocurrenciasPlaneadas.filter { item in
+            if item.yaAgendadaMismoPaciente { return false }
+            if omitirConTope && !item.disponible { return false }
+            return true
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Sesión base") {
+                    LabeledContent("Paciente", value: pacienteNombre)
+                    LabeledContent(
+                        "Horario semanal",
+                        value: "\(SincroniaFormato.fechaCompacta(cita.fecha)) · \(SincroniaFormato.hora(cita.fecha))"
+                    )
+                    LabeledContent("Duración y modalidad", value: "\(cita.duracion) min · \(cita.modalidad.rawValue)")
+                }
+
+                Section("Configurar repetición") {
+                    Picker("Semanas a agendar", selection: $cantidadSemanas) {
+                        ForEach(1...24, id: \.self) { n in
+                            Text(SincroniaFormato.plural(n, "semana", "semanas")).tag(n)
+                        }
+                    }
+                    .pickerStyle(.menu)
+
+                    if semanaSiguienteEsPasada {
+                        Toggle("Comenzar desde próxima fecha futura", isOn: $comenzarDesdeProximaFutura)
+                            .tint(TemaSalud.primario)
+                    }
+
+                    Toggle("Omitir fechas con tope de horario", isOn: $omitirConTope)
+                        .tint(TemaSalud.primario)
+                }
+
+                Section("Fechas a programar (\(ocurrenciasACrear.count))") {
+                    ForEach(ocurrenciasPlaneadas) { item in
+                        HStack(alignment: .top, spacing: 10) {
+                            Image(systemName: item.disponible ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                                .foregroundStyle(item.disponible ? TemaSalud.exito : TemaSalud.advertencia)
+                                .padding(.top, 2)
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("\(SincroniaFormato.fechaLarga(item.fecha, capitalizarInicio: true)) · \(SincroniaFormato.hora(item.fecha))")
+                                    .font(.subheadline.weight(.medium))
+                                if let conflicto = item.conflictoMensaje {
+                                    Text(conflicto)
+                                        .font(.caption)
+                                        .foregroundStyle(TemaSalud.advertencia)
+                                } else {
+                                    Text("Horario disponible")
+                                        .font(.caption)
+                                        .foregroundStyle(TemaSalud.exito)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Section {
+                    Button {
+                        crearRepeticiones()
+                    } label: {
+                        HStack {
+                            Spacer()
+                            if guardando {
+                                ProgressView().padding(.trailing, 6)
+                                Text("Programando...")
+                            } else {
+                                Text("Programar \(SincroniaFormato.plural(ocurrenciasACrear.count, "sesión", "sesiones"))")
+                            }
+                            Spacer()
+                        }
+                        .font(.headline)
+                    }
+                    .disabled(guardando || ocurrenciasACrear.isEmpty)
+                }
+            }
+            .navigationTitle("Repetir semanalmente")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Cancelar") { dismiss() }
+                        .disabled(guardando)
+                }
+            }
+        }
+    }
+
+    private func crearRepeticiones() {
+        guard !guardando else { return }
+        let aCrear = ocurrenciasACrear
+        guard !aCrear.isEmpty else { return }
+        guardando = true
+
+        let duracionFinal = max(1, cita.duracion)
+        for item in aCrear {
+            let nueva = Cita(
+                pacienteID: cita.pacienteID,
+                nombrePaciente: pacienteNombre,
+                fecha: item.fecha,
+                duracion: duracionFinal,
+                modalidad: cita.modalidad,
+                estado: .agendada,
+                notas: "",
+                linkReunion: cita.modalidad == .online ? cita.linkReunion : ""
+            )
+            context.insert(nueva)
+            GestorNotificaciones.programar(cita: nueva)
+        }
+
+        try? context.save()
+        SincroniaCloudManager.shared.programarSincronizacionPorCambios(context: context)
+        GestorNotificaciones.reprogramarRecordatorioInactividad(context: context)
+        alRepetir?(aCrear.count)
         dismiss()
     }
 }

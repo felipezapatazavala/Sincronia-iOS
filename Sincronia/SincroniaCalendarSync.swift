@@ -25,7 +25,7 @@ enum SincroniaCalendarPrivacyMode: String, CaseIterable, Identifiable, Codable {
     var descripcionCorta: String {
         switch self {
         case .detailed: return "Muestra nombre completo del paciente, modalidad y enlace/dirección."
-        case .initials: return "Muestra solo iniciales del paciente y modalidad, sin notas clínicas."
+        case .initials: return "Muestra solo iniciales del paciente y modalidad."
         case .privateOnly: return "Solo muestra \"Sesión clínica — Sincronía\" para máxima privacidad."
         }
     }
@@ -561,9 +561,6 @@ final class SincroniaCalendarManager: ObservableObject {
             var lines = ["Modalidad: \(cita.modalidad.rawValue)"]
             if isOnline && !link.isEmpty { lines.append("Enlace: \(link)") }
             else if !isOnline && !dir.isEmpty { lines.append("Dirección: \(dir)") }
-            if !cita.notas.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                lines.append("Notas: \(cita.notas)")
-            }
             let loc = isOnline ? link : dir
             return (title, lines.joined(separator: "\n"), loc)
 
