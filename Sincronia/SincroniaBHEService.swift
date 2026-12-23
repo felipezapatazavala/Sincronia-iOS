@@ -298,14 +298,105 @@ enum GlosasBoletaStorage {
 // MARK: - Cliente Directo SII + Correo en la Nube (Sesión Multiusuario JWT)
 @MainActor
 final class SincroniaBHEService {
+    struct EmisionPendienteRegistro: Codable, Equatable {
+        let jobID: String?
+        let idempotencyKey: String
+        let fechaRegistro: Date
+    }
+
+    struct ClasificacionErrorEmision: Equatable {
+        let titulo: String
+        let mensaje: String
+        let detalleTecnico: String?
+        let requierePro: Bool
+        let esPorVerificar: Bool
+    }
+
     static let shared = SincroniaBHEService()
     private static let prefijoIdempotencia = "sincronia_bhe_idem_v_"
+    private static let prefijoPendienteVerificacion = "sincronia_bhe_pendiente_verif_"
 
     private var cachedSessionToken: String?
     private var cachedSessionExpiry: Date?
     private var cachedSessionRut: String = ""
     private(set) var ultimoCupoServidor: QuotaStatusBackend?
     private var ultimaSincronizacionCupo: Date?
+    private var pagosEnEmision: Set<UUID> = []
+
+    func emisionPendienteVerificacion(para pagoID: UUID) -> EmisionPendienteRegistro? {
+        guard let data = UserDefaults.standard.data(forKey: Self.prefijoPendienteVerificacion + pagoID.uuidString) else {
+            return nil
+        }
+        return try? JSONDecoder().decode(EmisionPendienteRegistro.self, from: data)
+    }
+
+    func marcarEmisionPendienteVerificacion(pagoID: UUID, jobID: String?, idempotencyKey: String) {
+        let reg = EmisionPendienteRegistro(jobID: jobID, idempotencyKey: idempotencyKey, fechaRegistro: Date())
+        if let data = try? JSONEncoder().encode(reg) {
+            UserDefaults.standard.set(data, forKey: Self.prefijoPendienteVerificacion + pagoID.uuidString)
+        }
+    }
+
+    func limpiarEmisionPendienteVerificacion(para pagoID: UUID) {
+        UserDefaults.standard.removeObject(forKey: Self.prefijoPendienteVerificacion + pagoID.uuidString)
+    }
+
+    static func clasificarErrorEmision(
+        _ error: Error,
+        simuloProDebug: Bool,
+        tieneSuscripcionAppStoreActiva: Bool
+    ) -> ClasificacionErrorEmision {
+        if let clientErr = error as? BHEClientError {
+            switch clientErr {
+            case .cuotaGratuitaAgotada(let msg), .requierePro(let msg):
+                #if DEBUG
+                if simuloProDebug && !tieneSuscripcionAppStoreActiva {
+                    return ClasificacionErrorEmision(
+                        titulo: "Simular PRO (Solo Debug)",
+                        mensaje: "Simular PRO (Solo Debug) solo desbloquea la interfaz local.\n\nEl servidor validó tu cuenta real y respondió:\n\(msg)",
+                        detalleTecnico: nil,
+                        requierePro: false,
+                        esPorVerificar: false
+                    )
+                }
+                #endif
+                return ClasificacionErrorEmision(
+                    titulo: "Suscripción PRO requerida",
+                    mensaje: "El pago quedó guardado. Para emitir la boleta necesitas una suscripción activa a Sincronía PRO.",
+                    detalleTecnico: nil,
+                    requierePro: true,
+                    esPorVerificar: false
+                )
+
+            case .emisionPorVerificar:
+                return ClasificacionErrorEmision(
+                    titulo: "Resultado por confirmar",
+                    mensaje: "No pudimos confirmar la emisión. Revisa el estado de la boleta antes de volver a intentarlo.",
+                    detalleTecnico: nil,
+                    requierePro: false,
+                    esPorVerificar: true
+                )
+
+            case .faltaConfiguracionSII, .rutEmisorInvalido, .limiteSolicitudes, .errorServidor, .rechazoSII, .urlInvalida:
+                let detalle = clientErr.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+                return ClasificacionErrorEmision(
+                    titulo: "No se pudo emitir la boleta",
+                    mensaje: "El pago quedó guardado. No pudimos emitir la boleta. Puedes volver a intentarlo desde Boletas.",
+                    detalleTecnico: detalle.isEmpty ? nil : detalle,
+                    requierePro: false,
+                    esPorVerificar: false
+                )
+            }
+        }
+        let detalle = error.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+        return ClasificacionErrorEmision(
+            titulo: "No se pudo emitir la boleta",
+            mensaje: "El pago quedó guardado. No pudimos emitir la boleta. Puedes volver a intentarlo desde Boletas.",
+            detalleTecnico: detalle.isEmpty ? nil : detalle,
+            requierePro: false,
+            esPorVerificar: false
+        )
+    }
 
     var baseURL: String {
         #if DEBUG
@@ -344,6 +435,7 @@ final class SincroniaBHEService {
         case cuotaGratuitaAgotada(String)
         case requierePro(String)
         case limiteSolicitudes(String)
+        case emisionPorVerificar(String)
         case errorServidor(String)
         case rechazoSII(String)
 
@@ -360,6 +452,8 @@ final class SincroniaBHEService {
             case .requierePro(let msg):
                 return msg
             case .limiteSolicitudes(let msg):
+                return msg
+            case .emisionPorVerificar(let msg):
                 return msg
             case .errorServidor(let msg):
                 return "Error del servidor de boletas: \(msg)"
@@ -518,7 +612,8 @@ final class SincroniaBHEService {
         body: Body,
         rutEmisor: String,
         headersExtra: [String: String] = [:],
-        timeoutInterval: TimeInterval = 120
+        timeoutInterval: TimeInterval = 120,
+        tratarTimeoutComoIncertidumbre: Bool = false
     ) async throws -> Resp {
         let encodedBody = try JSONEncoder().encode(body)
         let (data, _) = try await ejecutarRequestAutenticado(
@@ -527,7 +622,8 @@ final class SincroniaBHEService {
             encodedBody: encodedBody,
             rutEmisor: rutEmisor,
             headersExtra: headersExtra,
-            timeoutInterval: timeoutInterval
+            timeoutInterval: timeoutInterval,
+            tratarTimeoutComoIncertidumbre: tratarTimeoutComoIncertidumbre
         )
         return try JSONDecoder().decode(Resp.self, from: data)
     }
@@ -538,7 +634,8 @@ final class SincroniaBHEService {
         encodedBody: Data?,
         rutEmisor: String,
         headersExtra: [String: String] = [:],
-        timeoutInterval: TimeInterval = 30
+        timeoutInterval: TimeInterval = 30,
+        tratarTimeoutComoIncertidumbre: Bool = false
     ) async throws -> (Data, Int) {
         for intento in 0..<2 {
             let bearerToken = try await asegurarTokenSesion(
@@ -565,11 +662,16 @@ final class SincroniaBHEService {
                 (data, response) = try await URLSession.shared.data(for: request)
             } catch let urlErr as URLError {
                 switch urlErr.code {
-                case .timedOut:
+                case .timedOut, .networkConnectionLost:
+                    if tratarTimeoutComoIncertidumbre {
+                        throw BHEClientError.emisionPorVerificar(
+                            "No pudimos confirmar la emisión. Revisa el estado de la boleta antes de volver a intentarlo."
+                        )
+                    }
                     throw BHEClientError.errorServidor(
                         "Tiempo de espera agotado al conectar con el SII. Intenta nuevamente en unos segundos."
                     )
-                case .notConnectedToInternet, .networkConnectionLost, .cannotConnectToHost, .cannotFindHost:
+                case .notConnectedToInternet, .cannotConnectToHost, .cannotFindHost:
                     throw BHEClientError.errorServidor(
                         "Sin conexión con el servidor de boletas (\(urlErr.localizedDescription)). Verifica tu red e intenta nuevamente."
                     )
@@ -582,9 +684,14 @@ final class SincroniaBHEService {
                 throw BHEClientError.errorServidor("Respuesta HTTP inválida.")
             }
 
-            if http.statusCode == 401 && intento == 0 {
-                invalidarSesion()
-                continue
+            if http.statusCode == 401 {
+                if intento == 0 {
+                    invalidarSesion()
+                    continue
+                }
+                if SincroniaCloudManager.shared.estaAutenticado {
+                    throw BHEClientError.errorServidor("Tu sesión en Sincronía expiró. Vuelve a iniciar sesión en Mi cuenta e inténtalo nuevamente.")
+                }
             }
 
             guard (200...299).contains(http.statusCode) else {
@@ -598,6 +705,12 @@ final class SincroniaBHEService {
                         GestorBoletas.marcarCupoGratuitoAgotado()
                     }
                     throw BHEClientError.cuotaGratuitaAgotada(detail)
+                case 403:
+                    let norm = detail.folding(options: .diacriticInsensitive, locale: .current).lowercased()
+                    if norm.contains("pro") || norm.contains("suscrip") || norm.contains("plan") {
+                        throw BHEClientError.requierePro(detail)
+                    }
+                    throw BHEClientError.errorServidor(detail)
                 case 429:
                     throw BHEClientError.limiteSolicitudes(detail)
                 case 404:
@@ -616,62 +729,150 @@ final class SincroniaBHEService {
     private func emitirConRespaldoAsincrono(
         body: SincroniaBHERequest,
         rutEmisor: String,
-        idempotencyKey: String
+        idempotencyKey: String,
+        pagoID: UUID? = nil,
+        permitirReintentoSinJob: Bool = false
     ) async throws -> SincroniaBHEResponse {
-        let encodedBody = try JSONEncoder().encode(body)
-        let (enqueueData, enqueueStatus) = try await ejecutarRequestAutenticado(
-            ruta: "/api/v1/bhe/emitir-async",
-            method: "POST",
-            encodedBody: encodedBody,
-            rutEmisor: rutEmisor,
-            headersExtra: ["X-Idempotency-Key": idempotencyKey],
-            timeoutInterval: 30
-        )
+        var currentJob: AsyncJobBackendResponse? = nil
 
-        if enqueueStatus == 404 {
-            return try await enviarPeticionJSON(
-                ruta: "/api/v1/bhe/emitir",
-                body: body,
-                rutEmisor: rutEmisor,
-                headersExtra: ["X-Idempotency-Key": idempotencyKey],
-                timeoutInterval: 150
-            )
-        }
-
-        let initialJob = try JSONDecoder().decode(AsyncJobBackendResponse.self, from: enqueueData)
-        var currentJob = initialJob
-        let deadline = Date().addingTimeInterval(165)
-        var transientErrors = 0
-
-        while currentJob.estado == "procesando" {
-            if Date() >= deadline {
-                throw BHEClientError.errorServidor(
-                    "El portal del SII está tardando más de lo habitual. Revisa si la boleta se emitió antes de reintentar."
-                )
-            }
-            try await Task.sleep(nanoseconds: 1_500_000_000)
-
-            do {
+        if let pagoID, let pendiente = emisionPendienteVerificacion(para: pagoID) {
+            if let existingJobID = pendiente.jobID, !existingJobID.isEmpty {
                 let (pollData, pollStatus) = try await ejecutarRequestAutenticado(
-                    ruta: "/api/v1/bhe/jobs/\(currentJob.job_id)",
+                    ruta: "/api/v1/bhe/jobs/\(existingJobID)",
                     method: "GET",
                     encodedBody: nil,
                     rutEmisor: rutEmisor,
                     timeoutInterval: 20
                 )
                 if pollStatus == 404 {
-                    throw BHEClientError.errorServidor("El trabajo de emisión expiró o no fue encontrado. Reintenta emitir.")
+                    if !permitirReintentoSinJob {
+                        throw BHEClientError.emisionPorVerificar(
+                            "No pudimos confirmar la emisión. Revisa el estado de la boleta antes de volver a intentarlo."
+                        )
+                    }
+                } else {
+                    let decodedJob = try JSONDecoder().decode(AsyncJobBackendResponse.self, from: pollData)
+                    if decodedJob.estado != "procesando", let res = decodedJob.resultado {
+                        limpiarEmisionPendienteVerificacion(para: pagoID)
+                        if res.http_status == 402 {
+                            GestorBoletas.marcarCupoGratuitoAgotado()
+                            throw BHEClientError.cuotaGratuitaAgotada(res.mensaje)
+                        }
+                        if res.http_status == 429 {
+                            throw BHEClientError.limiteSolicitudes(res.mensaje)
+                        }
+                        return res
+                    }
+                    currentJob = decodedJob
+                }
+            } else if !permitirReintentoSinJob {
+                throw BHEClientError.emisionPorVerificar(
+                    "No pudimos confirmar la emisión. Revisa el estado de la boleta antes de volver a intentarlo."
+                )
+            }
+        }
+
+        if currentJob == nil {
+            let encodedBody = try JSONEncoder().encode(body)
+            let enqueueData: Data
+            let enqueueStatus: Int
+            do {
+                (enqueueData, enqueueStatus) = try await ejecutarRequestAutenticado(
+                    ruta: "/api/v1/bhe/emitir-async",
+                    method: "POST",
+                    encodedBody: encodedBody,
+                    rutEmisor: rutEmisor,
+                    headersExtra: ["X-Idempotency-Key": idempotencyKey],
+                    timeoutInterval: 30,
+                    tratarTimeoutComoIncertidumbre: true
+                )
+            } catch BHEClientError.emisionPorVerificar(let msg) {
+                if let pagoID {
+                    marcarEmisionPendienteVerificacion(pagoID: pagoID, jobID: nil, idempotencyKey: idempotencyKey)
+                }
+                throw BHEClientError.emisionPorVerificar(msg)
+            }
+
+            if enqueueStatus == 404 {
+                do {
+                    let syncRes: SincroniaBHEResponse = try await enviarPeticionJSON(
+                        ruta: "/api/v1/bhe/emitir",
+                        body: body,
+                        rutEmisor: rutEmisor,
+                        headersExtra: ["X-Idempotency-Key": idempotencyKey],
+                        timeoutInterval: 150,
+                        tratarTimeoutComoIncertidumbre: true
+                    )
+                    if let pagoID {
+                        limpiarEmisionPendienteVerificacion(para: pagoID)
+                    }
+                    return syncRes
+                } catch BHEClientError.emisionPorVerificar(let msg) {
+                    if let pagoID {
+                        marcarEmisionPendienteVerificacion(pagoID: pagoID, jobID: nil, idempotencyKey: idempotencyKey)
+                    }
+                    throw BHEClientError.emisionPorVerificar(msg)
+                }
+            }
+
+            let initialJob = try JSONDecoder().decode(AsyncJobBackendResponse.self, from: enqueueData)
+            if let pagoID {
+                marcarEmisionPendienteVerificacion(pagoID: pagoID, jobID: initialJob.job_id, idempotencyKey: idempotencyKey)
+            }
+            currentJob = initialJob
+        }
+
+        guard var activeJob = currentJob else {
+            throw BHEClientError.errorServidor("El servidor no devolvió un trabajo de emisión válido.")
+        }
+        let deadline = Date().addingTimeInterval(165)
+        var transientErrors = 0
+
+        while activeJob.estado == "procesando" {
+            if Date() >= deadline {
+                if let pagoID {
+                    marcarEmisionPendienteVerificacion(pagoID: pagoID, jobID: activeJob.job_id, idempotencyKey: idempotencyKey)
+                }
+                throw BHEClientError.emisionPorVerificar(
+                    "No pudimos confirmar la emisión. Revisa el estado de la boleta antes de volver a intentarlo."
+                )
+            }
+            try await Task.sleep(nanoseconds: 1_500_000_000)
+
+            do {
+                let (pollData, pollStatus) = try await ejecutarRequestAutenticado(
+                    ruta: "/api/v1/bhe/jobs/\(activeJob.job_id)",
+                    method: "GET",
+                    encodedBody: nil,
+                    rutEmisor: rutEmisor,
+                    timeoutInterval: 20
+                )
+                if pollStatus == 404 {
+                    if let pagoID {
+                        marcarEmisionPendienteVerificacion(pagoID: pagoID, jobID: activeJob.job_id, idempotencyKey: idempotencyKey)
+                    }
+                    throw BHEClientError.emisionPorVerificar(
+                        "No pudimos confirmar la emisión. Revisa el estado de la boleta antes de volver a intentarlo."
+                    )
                 }
                 transientErrors = 0
-                currentJob = try JSONDecoder().decode(AsyncJobBackendResponse.self, from: pollData)
+                activeJob = try JSONDecoder().decode(AsyncJobBackendResponse.self, from: pollData)
             } catch let err as BHEClientError {
                 switch err {
-                case .cuotaGratuitaAgotada, .requierePro, .limiteSolicitudes:
+                case .cuotaGratuitaAgotada, .requierePro:
+                    if let pagoID { limpiarEmisionPendienteVerificacion(para: pagoID) }
+                    throw err
+                case .limiteSolicitudes, .emisionPorVerificar:
                     throw err
                 case .errorServidor:
                     transientErrors += 1
                     if transientErrors >= 4 || Date() >= deadline {
-                        throw err
+                        if let pagoID {
+                            marcarEmisionPendienteVerificacion(pagoID: pagoID, jobID: activeJob.job_id, idempotencyKey: idempotencyKey)
+                        }
+                        throw BHEClientError.emisionPorVerificar(
+                            "No pudimos confirmar la emisión. Revisa el estado de la boleta antes de volver a intentarlo."
+                        )
                     }
                 default:
                     throw err
@@ -679,12 +880,20 @@ final class SincroniaBHEService {
             } catch {
                 transientErrors += 1
                 if transientErrors >= 4 || Date() >= deadline {
-                    throw error
+                    if let pagoID {
+                        marcarEmisionPendienteVerificacion(pagoID: pagoID, jobID: activeJob.job_id, idempotencyKey: idempotencyKey)
+                    }
+                    throw BHEClientError.emisionPorVerificar(
+                        "No pudimos confirmar la emisión. Revisa el estado de la boleta antes de volver a intentarlo."
+                    )
                 }
             }
         }
 
-        guard let resultado = currentJob.resultado else {
+        if let pagoID {
+            limpiarEmisionPendienteVerificacion(para: pagoID)
+        }
+        guard let resultado = activeJob.resultado else {
             throw BHEClientError.errorServidor("El servidor finalizó el trabajo sin resultado legible.")
         }
         if resultado.http_status == 402 {
@@ -704,8 +913,19 @@ final class SincroniaBHEService {
         pacienteNombre: String,
         receptor: ReceptorFiscal,
         glosa: String,
-        context: ModelContext
+        context: ModelContext,
+        permitirReintentoSinJob: Bool = false
     ) async throws -> (folio: Int, pdfLocalURL: URL?, correoEnviado: Bool, detalleCorreo: String) {
+        if pago.boletaEmitida {
+            limpiarEmisionPendienteVerificacion(para: pago.id)
+            throw BHEClientError.rechazoSII("Este cobro ya tiene una boleta emitida.")
+        }
+        if pagosEnEmision.contains(pago.id) {
+            throw BHEClientError.limiteSolicitudes("Ya hay una emisión en curso para este cobro. Espera un momento antes de reintentar.")
+        }
+        pagosEnEmision.insert(pago.id)
+        defer { pagosEnEmision.remove(pago.id) }
+
         let regimen = PerfilStorage.regimenActivo
         let nombreProfesional = PerfilStorage.nombreEmisorTributario.trimmingCharacters(in: .whitespacesAndNewlines)
         let profesionProfesional = PerfilStorage.profesion.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -729,27 +949,45 @@ final class SincroniaBHEService {
             tipoDocumento: regimen.tipoDocumentoAPI,
             tipoRetencion: regimen.tipoRetencionAPI,
             rutLogin: PerfilStorage.rutRepresentanteSII,
-            razonSocialEmisor: PerfilStorage.razonSocialSII
+            razonSocialEmisor: PerfilStorage.razonSocialSII,
+            pagoID: pago.id,
+            permitirReintentoSinJob: permitirReintentoSinJob
         )
 
         let respuesta = resultado.respuesta
         let folioFinal = respuesta.folio ?? 0
 
         pago.boletaEmitida = true
+        let fechaEmision = Date()
+        pago.fechaEmisionBoleta = fechaEmision
         if folioFinal > 0 {
             pago.folioBoleta = folioFinal
         }
         pago.montoBruto = respuesta.monto_bruto
         pago.retencionSII = respuesta.retencion_sii
-        pago.tipoDocumento = respuesta.tipo_documento ?? regimen.tipoDocumentoAPI
-        pago.tipoRetencion = respuesta.tipo_retencion ?? regimen.tipoRetencionAPI
+        let docAPI = respuesta.tipo_documento ?? regimen.tipoDocumentoAPI
+        let retAPI = respuesta.tipo_retencion ?? regimen.tipoRetencionAPI
+        pago.tipoDocumento = docAPI
+        pago.tipoRetencion = retAPI
+        if docAPI == "eboleta_exenta" || docAPI == "eboleta_afecta" || retAPI == "sin_retencion" {
+            pago.tasaRetencionBasisPoints = 0
+        } else if respuesta.tasa_retencion > 0 {
+            pago.tasaRetencionBasisPoints = Int((respuesta.tasa_retencion * 10_000.0).rounded())
+        } else {
+            pago.tasaRetencionBasisPoints = CalculadoraHonorarios.tasaRetencionBasisPoints(para: fechaEmision)
+        }
         pago.urlPdfBoleta = resultado.pdfLocalURL?.path ?? ""
         if respuesta.correo_enviado {
             pago.registrarEnvioDocumento(canal: "Correo electrónico")
         }
 
         _ = GestorBoletas.registrarEmision()
-        try? context.save()
+        do {
+            try context.save()
+        } catch {
+            // Reintentar una vez para no perder persistencia tras emisión exitosa ante SII
+            try? context.save()
+        }
         if SincroniaCloudManager.shared.estaAutenticado {
             Task { @MainActor in
                 await SincroniaCloudManager.shared.refrescarCuenta()
@@ -903,9 +1141,11 @@ final class SincroniaBHEService {
         receptor: ReceptorFiscal,
         glosa: String,
         context: ModelContext,
+        permitirReintentoSinJob: Bool = false,
         alCompletar: @escaping @MainActor (_ correoExitoso: Bool, _ mensajeEstadoCorreo: String) -> Void,
         alFallar: @escaping @MainActor (_ mensajeError: String) -> Void,
-        alRequerirPro: (@MainActor () -> Void)? = nil
+        alRequerirPro: (@MainActor () -> Void)? = nil,
+        alClasificarFallo: (@MainActor (_ clasificacion: ClasificacionErrorEmision) -> Void)? = nil
     ) {
         let receptorCopia = receptor
         Task { @MainActor in
@@ -915,7 +1155,8 @@ final class SincroniaBHEService {
                     pacienteNombre: pacienteNombre,
                     receptor: receptorCopia,
                     glosa: glosa,
-                    context: context
+                    context: context,
+                    permitirReintentoSinJob: permitirReintentoSinJob
                 )
                 let mensajeEstado = res.correoEnviado
                     ? "Boleta emitida en el SII y enviada automáticamente a \(receptorCopia.correo)."
@@ -923,33 +1164,24 @@ final class SincroniaBHEService {
                         ? "Boleta oficial emitida en el SII. Usa el botón inferior para enviarla con el PDF adjunto a \(receptorCopia.correo)."
                         : res.detalleCorreo)
                 alCompletar(res.correoEnviado, mensajeEstado)
-            } catch BHEClientError.cuotaGratuitaAgotada(let msg) {
-                GestorBoletas.marcarCupoGratuitoAgotado()
-                #if DEBUG
-                if SincroniaStoreManager.shared.estaSimulandoProDebug && !SincroniaStoreManager.shared.tieneSuscripcionAppStoreActiva {
-                    alFallar("Simular PRO (Solo Debug) solo desbloquea la interfaz local.\n\nEl servidor validó tu cuenta real y respondió:\n\(msg)\n\nPara probar boletas reales desde Debug, usa una cuenta en prueba gratuita de 30 días o suscríbete usando StoreKit local (SincroniaProducts.storekit).")
-                    return
-                }
-                #endif
-                if let alRequerirPro {
-                    alRequerirPro()
-                } else {
-                    alFallar(msg)
-                }
-            } catch BHEClientError.requierePro(let msg) {
-                #if DEBUG
-                if SincroniaStoreManager.shared.estaSimulandoProDebug && !SincroniaStoreManager.shared.tieneSuscripcionAppStoreActiva {
-                    alFallar("Simular PRO (Solo Debug) solo desbloquea la interfaz local.\n\nEl servidor validó tu cuenta real y respondió:\n\(msg)")
-                    return
-                }
-                #endif
-                if let alRequerirPro {
-                    alRequerirPro()
-                } else {
-                    alFallar(msg)
-                }
             } catch {
-                alFallar(error.localizedDescription)
+                if case BHEClientError.cuotaGratuitaAgotada = error {
+                    GestorBoletas.marcarCupoGratuitoAgotado()
+                }
+                let clasificacion = Self.clasificarErrorEmision(
+                    error,
+                    simuloProDebug: SincroniaStoreManager.shared.estaSimulandoProDebug,
+                    tieneSuscripcionAppStoreActiva: SincroniaStoreManager.shared.tieneSuscripcionAppStoreActiva
+                )
+                if let alClasificarFallo {
+                    alClasificarFallo(clasificacion)
+                    return
+                }
+                if clasificacion.requierePro, let alRequerirPro {
+                    alRequerirPro()
+                } else {
+                    alFallar(clasificacion.mensaje)
+                }
             }
         }
     }
@@ -972,7 +1204,9 @@ final class SincroniaBHEService {
         tipoDocumento: String = "bhe",
         tipoRetencion: String = "emisor",
         rutLogin: String = "",
-        razonSocialEmisor: String = ""
+        razonSocialEmisor: String = "",
+        pagoID: UUID? = nil,
+        permitirReintentoSinJob: Bool = false
     ) async throws -> (respuesta: SincroniaBHEResponse, pdfLocalURL: URL?) {
         let creds = try validarCredencialesSII(rutEmisor: rutEmisor, claveTributaria: claveTributaria)
 
@@ -1007,7 +1241,9 @@ final class SincroniaBHEService {
         let decoded: SincroniaBHEResponse = try await emitirConRespaldoAsincrono(
             body: payload,
             rutEmisor: creds.rutEmisor,
-            idempotencyKey: idempotencyKey
+            idempotencyKey: idempotencyKey,
+            pagoID: pagoID,
+            permitirReintentoSinJob: permitirReintentoSinJob
         )
 
         guard decoded.ok else {
@@ -1092,7 +1328,7 @@ final class SincroniaBHEService {
         let emisorNombre = PerfilStorage.nombreEmisorTributario
         let datos = DatosBoletaSII(
             folio: folio,
-            fechaEmision: pago.fecha,
+            fechaEmision: pago.fechaEmisionBoleta ?? pago.fecha,
             emisorNombre: emisorNombre.isEmpty ? "Profesional de Salud" : emisorNombre,
             emisorRut: rutBase.isEmpty ? "Sin RUT configurado" : rutBase,
             emisorGiro: PerfilStorage.profesion.isEmpty ? "Servicios profesionales de salud" : PerfilStorage.profesion,
@@ -1122,18 +1358,25 @@ final class SincroniaBHEService {
         paciente: Paciente,
         receptor: ReceptorFiscal,
         modalidad: String,
-        archivoURL: URL
+        archivoURL: URL,
+        fechaSesion: Date? = nil,
+        nombreEmisorPersonalizado: String? = nil,
+        esVariasSesiones: Bool = false,
+        periodoDescripcion: String? = nil
     ) -> DatosCorreoBoleta {
         let folio = pago.folioBoleta ?? 1
-        let nombreProf = PerfilStorage.nombre.isEmpty ? "Profesional de la Salud" : PerfilStorage.nombre
-        let asunto = "Boleta de Honorarios N° \(folio) - \(nombreProf) (\(modalidad))"
+        let asunto = "Tu boleta"
         let cuerpo = PlantillasMensajesStorage.generarEnvioBoleta(
             pago: pago,
             paciente: paciente,
             receptor: receptor,
             folio: folio,
-            urlBoleta: "Documento PDF adjunto en este correo.",
-            modalidad: modalidad
+            urlBoleta: "",
+            modalidad: modalidad,
+            fechaServicio: fechaSesion,
+            esArchivoAdjunto: true,
+            esVariasSesiones: esVariasSesiones,
+            periodoDescripcion: periodoDescripcion
         )
         return DatosCorreoBoleta(
             pagoID: pago.id,

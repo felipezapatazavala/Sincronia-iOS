@@ -10,11 +10,13 @@ enum SincroniaWebAPIConfig {
     static let customURLDefaultsKey = "sincronia_web_backend_url"
 
     static var baseURL: String {
+        #if DEBUG
         if let custom = UserDefaults.standard.string(forKey: customURLDefaultsKey)?
             .trimmingCharacters(in: .whitespacesAndNewlines),
            !custom.isEmpty {
             return custom.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         }
+        #endif
         return defaultBaseURL
     }
 }
@@ -113,7 +115,7 @@ struct WebPatientDTO: Codable, Sendable {
     var valorSesion: Int
     var modalidad: String
     var fechaRegistro: String
-    var fechaPrimeraSesion: String
+    var fechaPrimeraSesion: String?
     var esActivo: Bool
     var esMenorDeEdad: Bool
     var parentescoApoderado: String
@@ -377,6 +379,7 @@ final class SincroniaBookingCache: ObservableObject {
 
     func actualizarDesdeServidor(_ dto: WebBookingSettingsDTO) {
         settings = dto
+        UserDefaults.standard.set(dto.cancelNoticeHours, forKey: "booking_cancel_notice_hours_cache")
         if let data = try? JSONEncoder().encode(dto) {
             UserDefaults.standard.set(data, forKey: Keys.settings)
         }
@@ -392,6 +395,7 @@ final class SincroniaBookingCache: ObservableObject {
     func limpiarAlCerrarSesion() {
         settings = nil
         UserDefaults.standard.removeObject(forKey: Keys.settings)
+        UserDefaults.standard.removeObject(forKey: "booking_cancel_notice_hours_cache")
     }
 
     private func cargar() {
@@ -510,6 +514,7 @@ private struct SincroniaSyncLedger: Codable {
     var patientHashes: [String: String] = [:]
     var patientTimestamps: [String: Double] = [:]
     var pendingPatientDeletions: [String: Double] = [:]
+    var supersededPatientIDs: [String: Double] = [:]
 
     var appointmentHashes: [String: String] = [:]
     var appointmentTimestamps: [String: Double] = [:]
@@ -522,6 +527,28 @@ private struct SincroniaSyncLedger: Codable {
     var paymentHashes: [String: String] = [:]
     var paymentTimestamps: [String: Double] = [:]
     var pendingPaymentDeletions: [String: Double] = [:]
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        lastSyncAt = try c.decodeIfPresent(Double.self, forKey: .lastSyncAt) ?? 0
+        profileHash = try c.decodeIfPresent(String.self, forKey: .profileHash) ?? ""
+        profileUpdatedAt = try c.decodeIfPresent(Double.self, forKey: .profileUpdatedAt) ?? 0
+        patientHashes = try c.decodeIfPresent([String: String].self, forKey: .patientHashes) ?? [:]
+        patientTimestamps = try c.decodeIfPresent([String: Double].self, forKey: .patientTimestamps) ?? [:]
+        pendingPatientDeletions = try c.decodeIfPresent([String: Double].self, forKey: .pendingPatientDeletions) ?? [:]
+        supersededPatientIDs = try c.decodeIfPresent([String: Double].self, forKey: .supersededPatientIDs) ?? [:]
+        appointmentHashes = try c.decodeIfPresent([String: String].self, forKey: .appointmentHashes) ?? [:]
+        appointmentTimestamps = try c.decodeIfPresent([String: Double].self, forKey: .appointmentTimestamps) ?? [:]
+        pendingAppointmentDeletions = try c.decodeIfPresent([String: Double].self, forKey: .pendingAppointmentDeletions) ?? [:]
+        blockHashes = try c.decodeIfPresent([String: String].self, forKey: .blockHashes) ?? [:]
+        blockTimestamps = try c.decodeIfPresent([String: Double].self, forKey: .blockTimestamps) ?? [:]
+        pendingBlockDeletions = try c.decodeIfPresent([String: Double].self, forKey: .pendingBlockDeletions) ?? [:]
+        paymentHashes = try c.decodeIfPresent([String: String].self, forKey: .paymentHashes) ?? [:]
+        paymentTimestamps = try c.decodeIfPresent([String: Double].self, forKey: .paymentTimestamps) ?? [:]
+        pendingPaymentDeletions = try c.decodeIfPresent([String: Double].self, forKey: .pendingPaymentDeletions) ?? [:]
+    }
 }
 
 // MARK: - Gestor Central de Cuenta y Sincronización Cloud (iOS <-> Web)
@@ -533,6 +560,7 @@ final class SincroniaCloudManager: ObservableObject {
         static let token = "sincronia_web_jwt"
         static let accountJSON = "sincronia_web_account_json"
         static let lastSyncDate = "sincronia_web_last_sync_date"
+        static let supersededPatients = "sincronia_web_superseded_patients_v1"
     }
 
     @Published private(set) var estaAutenticado = false
@@ -556,6 +584,7 @@ final class SincroniaCloudManager: ObservableObject {
     private var tokenJWT = ""
     private var estaAplicandoCambiosServidor = false
     private var enFusionPacientesLocal = false
+    private var syncMutationEpoch: Int = 0
     private var debounceSyncTask: Task<Void, Never>?
     private var necesitaResincronizarAlTerminar = false
     private var ultimoPerfilHashEnMemoria = ""
@@ -634,6 +663,47 @@ final class SincroniaCloudManager: ObservableObject {
         ultimaSincronizacion = Date()
         ultimoError = nil
         ultimoResumen = "Sincronización al día"
+        let demoSettings = WebBookingSettingsDTO(
+            enabled: true,
+            slug: "camila-valenzuela",
+            suggestedSlug: "camila-valenzuela",
+            publicUrl: "https://appsincronia.cl/agendar/camila-valenzuela",
+            suggestedPublicUrl: "https://appsincronia.cl/agendar/camila-valenzuela",
+            headline: "Psicóloga Clínica · Atención adultos",
+            bio: "Sesiones online y presenciales en Providencia.",
+            timezone: "America/Santiago",
+            modalities: ["Presencial", "Online"],
+            services: [
+                WebBookingServiceItemDTO(
+                    id: "srv-demo-1",
+                    nombre: "Sesión individual",
+                    duracion: 50,
+                    precio: 40000,
+                    modalidades: ["Presencial", "Online"],
+                    descripcion: "Sesión clínica de 50 minutos"
+                )
+            ],
+            weeklySchedule: SincroniaBookingScheduleHelper.horarioEstandarSemana(),
+            bufferMinutes: 10,
+            slotStepMinutes: 30,
+            minNoticeHours: 4,
+            maxAdvanceDays: 30,
+            cancelNoticeHours: 24,
+            requireRut: false,
+            showPrices: true,
+            showTransferDetails: true,
+            showSocialLinks: true,
+            notifyEmail: true,
+            reviewsEnabled: true,
+            reviewsShowPublic: true,
+            reviewsAutoEmail: true,
+            reviewsEmailDelayHours: 24,
+            updatedAt: nil,
+            bookings: nil,
+            reviews: nil,
+            reviewsStats: nil
+        )
+        SincroniaBookingCache.shared.actualizarDesdeServidor(demoSettings)
     }
     #endif
 
@@ -769,6 +839,7 @@ final class SincroniaCloudManager: ObservableObject {
         KeychainHelper.eliminarSecreto(cuenta: Keys.token)
         KeychainHelper.eliminarSecreto(cuenta: Keys.accountJSON)
         UserDefaults.standard.removeObject(forKey: Keys.lastSyncDate)
+        SincroniaPerfilAvatarManager.shared.descartarImagenAlCerrarOCambiarCuenta(cuentaAnterior: prevUser, nuevaCuenta: "")
 
         if conservarDatosLocales && !prevUser.isEmpty {
             eliminarLedger(userId: prevUser)
@@ -866,8 +937,13 @@ final class SincroniaCloudManager: ObservableObject {
 
         do {
             var ledger = cargarLedger(userId: userId)
-            let now = Date().timeIntervalSince1970
+            let now = max(Date().timeIntervalSince1970, ledger.lastSyncAt > 0 ? ledger.lastSyncAt + 1.0 : 0)
             let isInitial = ledger.lastSyncAt <= 0
+            let epochAlInicio = syncMutationEpoch
+            let localesSuprimidos = Self.cargarSupersededPatientsLocales()
+            for (eid, ts) in localesSuprimidos where ledger.supersededPatientIDs[eid] == nil {
+                ledger.supersededPatientIDs[eid] = ts
+            }
 
             let pacientes = try context.fetch(FetchDescriptor<Paciente>())
             let citas = try context.fetch(FetchDescriptor<Cita>())
@@ -887,6 +963,15 @@ final class SincroniaCloudManager: ObservableObject {
                 ledger.profileUpdatedAt = now
             } else {
                 profileChanged = false
+            }
+
+            let pacientesActualesIDs = Set(pacientes.map { $0.id.uuidString.uppercased() })
+            for (supID, supTS) in ledger.supersededPatientIDs where !pacientesActualesIDs.contains(supID) {
+                if ledger.pendingPatientDeletions[supID] == nil && (isInitial || ledger.lastSyncAt <= supTS + 30.0) {
+                    ledger.pendingPatientDeletions[supID] = max(supTS, now)
+                }
+                ledger.patientHashes.removeValue(forKey: supID)
+                ledger.patientTimestamps.removeValue(forKey: supID)
             }
 
             let patDiff = detectarCambiosEntidad(
@@ -998,6 +1083,12 @@ final class SincroniaCloudManager: ObservableObject {
             }
             actualizarMetadataCuenta(res.account, quota: res.quota)
 
+            // Si durante la llamada de red hubo una fusión o eliminación local de pacientes, descartamos la reconciliación obsoleta y re-sincronizamos con el estado fresco.
+            if syncMutationEpoch != epochAlInicio || enFusionPacientesLocal {
+                necesitaResincronizarAlTerminar = true
+                return
+            }
+
             // Reconciliar datos del servidor en SwiftData + UserDefaults
             try aplicarEstadoServidorEnLocal(res: res, context: context, ledger: &ledger)
             SincroniaCalendarManager.shared.aplicarEventosGoogleDesdeNube(res.externalCalendarEvents ?? [])
@@ -1038,6 +1129,7 @@ final class SincroniaCloudManager: ObservableObject {
 
     func iniciarFusionPacientesLocal() {
         debounceSyncTask?.cancel()
+        syncMutationEpoch &+= 1
         enFusionPacientesLocal = true
     }
 
@@ -1045,17 +1137,68 @@ final class SincroniaCloudManager: ObservableObject {
         enFusionPacientesLocal = false
     }
 
-    func finalizarFusionPacientesYSincronizar(primaryId: String, secondaryIds: [String], context: ModelContext) async {
-        defer { enFusionPacientesLocal = false }
-        guard estaAutenticado, !tokenJWT.isEmpty else { return }
-        if !secondaryIds.isEmpty {
-            await sincronizarFusionPacientesRemota(primaryId: primaryId, secondaryIds: secondaryIds)
+    /// Marca UUIDs de pacientes eliminados/fusionados para bloquear resurrecciones desde respuestas de red en vuelo o desfase de reloj.
+    func registrarPacientesEliminadosLocalmente(_ ids: [UUID], tiempoReferencia: Double? = nil) {
+        guard !ids.isEmpty else { return }
+        syncMutationEpoch &+= 1
+        var mapaGlobal = Self.cargarSupersededPatientsLocales()
+        var ledger = userId.isEmpty ? nil : cargarLedger(userId: userId)
+        let ref = max(
+            Date().timeIntervalSince1970,
+            max(ledger?.lastSyncAt ?? 0, tiempoReferencia ?? 0) + 5.0
+        )
+
+        for uuid in ids {
+            let eid = uuid.uuidString.uppercased()
+            mapaGlobal[eid] = max(mapaGlobal[eid] ?? 0, ref)
+            if var leg = ledger {
+                leg.supersededPatientIDs[eid] = max(leg.supersededPatientIDs[eid] ?? 0, ref)
+                leg.pendingPatientDeletions[eid] = max(leg.pendingPatientDeletions[eid] ?? 0, ref)
+                leg.patientHashes.removeValue(forKey: eid)
+                leg.patientTimestamps.removeValue(forKey: eid)
+                ledger = leg
+            }
         }
-        try? await sincronizarAhora(context: context, silencioso: true)
+        Self.guardarSupersededPatientsLocales(mapaGlobal)
+        if let leg = ledger, !userId.isEmpty {
+            guardarLedger(leg, userId: userId)
+        }
     }
 
-    func sincronizarFusionPacientesRemota(primaryId: String, secondaryIds: [String]) async {
-        guard estaAutenticado, !tokenJWT.isEmpty, !secondaryIds.isEmpty else { return }
+    private static func cargarSupersededPatientsLocales() -> [String: Double] {
+        guard let dict = UserDefaults.standard.dictionary(forKey: Keys.supersededPatients) as? [String: Double] else {
+            return [:]
+        }
+        let limiteAntiguedad = Date().timeIntervalSince1970 - (30 * 86_400)
+        return dict.filter { $0.value >= limiteAntiguedad }
+    }
+
+    private static func guardarSupersededPatientsLocales(_ dict: [String: Double]) {
+        let limiteAntiguedad = Date().timeIntervalSince1970 - (30 * 86_400)
+        let podado = dict.filter { $0.value >= limiteAntiguedad }
+        UserDefaults.standard.set(podado, forKey: Keys.supersededPatients)
+    }
+
+    func finalizarFusionPacientesYSincronizar(primaryId: String, secondaryIds: [String], context: ModelContext) async {
+        defer { enFusionPacientesLocal = false }
+        let secUUIDs = secondaryIds.compactMap { UUID(uuidString: $0) }
+        registrarPacientesEliminadosLocalmente(secUUIDs)
+        guard estaAutenticado, !tokenJWT.isEmpty else { return }
+
+        var mergeRemotoOK = true
+        if !secondaryIds.isEmpty {
+            mergeRemotoOK = await sincronizarFusionPacientesRemota(primaryId: primaryId, secondaryIds: secondaryIds)
+        }
+        try? await sincronizarAhora(context: context, silencioso: true)
+        if !mergeRemotoOK, !secondaryIds.isEmpty {
+            // Si falló con 404 porque el principal acababa de nacer offline en el iPhone, reintentamos tras subir el primario.
+            _ = await sincronizarFusionPacientesRemota(primaryId: primaryId, secondaryIds: secondaryIds)
+        }
+    }
+
+    @discardableResult
+    func sincronizarFusionPacientesRemota(primaryId: String, secondaryIds: [String]) async -> Bool {
+        guard estaAutenticado, !tokenJWT.isEmpty, !secondaryIds.isEmpty else { return false }
         struct MergeReq: Encodable {
             let primaryPatientId: String
             let secondaryPatientIds: [String]
@@ -1073,8 +1216,9 @@ final class SincroniaCloudManager: ObservableObject {
                 ),
                 bearerToken: tokenJWT
             )
+            return true
         } catch {
-            // La fusión local + sincronización estándar ya resguardaron pacientes, citas y pagos.
+            return false
         }
     }
 
@@ -1147,12 +1291,20 @@ final class SincroniaCloudManager: ObservableObject {
         }
 
         // Upserts Pacientes
+        let suprimidosGlobales = Self.cargarSupersededPatientsLocales()
         for srv in res.patients {
             let eid = srv.id.uppercased()
+            if suprimidosGlobales[eid] != nil || ledger.supersededPatientIDs[eid] != nil || ledger.pendingPatientDeletions[eid] != nil {
+                if let existente = mapPacientes[eid] {
+                    context.delete(existente)
+                    mapPacientes.removeValue(forKey: eid)
+                }
+                continue
+            }
             guard let uuid = UUID(uuidString: eid) else { continue }
             let modal = ModalidadAtencion(rawValue: srv.modalidad) ?? .presencial
             let fReg = SincroniaCloudISO.parse(srv.fechaRegistro) ?? Date()
-            let fPrim = SincroniaCloudISO.parse(srv.fechaPrimeraSesion) ?? fReg
+            let fPrimParsed = SincroniaCloudISO.parse(srv.fechaPrimeraSesion)
             let rutVisual = ValidadorRUT.limpiar(srv.rut).count >= 7 ? ValidadorRUT.formatear(srv.rut) : srv.rut
             let rutBoletaVisual = ValidadorRUT.limpiar(srv.rutBoleta).count >= 7 ? ValidadorRUT.formatear(srv.rutBoleta) : srv.rutBoleta
 
@@ -1166,7 +1318,18 @@ final class SincroniaCloudManager: ObservableObject {
                 local.valorSesion = srv.valorSesion
                 local.modalidad = modal
                 local.fechaRegistro = fReg
-                local.fechaPrimeraSesion = fPrim
+                if let fPrim = fPrimParsed {
+                    // Evita adoptar el fallback automático del backend (`f_prim = f_reg`) cuando el paciente local no tiene fecha anterior.
+                    if local.fechaPrimeraSesionSinAntecedente && abs(fPrim.timeIntervalSince(fReg)) < 60 {
+                        local.fechaPrimeraSesion = nil
+                    } else {
+                        local.fechaPrimeraSesion = fPrim
+                        local.fechaPrimeraSesionSinAntecedente = false
+                    }
+                } else {
+                    local.fechaPrimeraSesion = nil
+                    local.fechaPrimeraSesionSinAntecedente = true
+                }
                 local.esActivo = srv.esActivo
                 local.esMenorDeEdad = srv.esMenorDeEdad
                 local.parentescoApoderado = srv.parentescoApoderado
@@ -1187,7 +1350,8 @@ final class SincroniaCloudManager: ObservableObject {
                     valorSesion: srv.valorSesion,
                     modalidad: modal,
                     fechaRegistro: fReg,
-                    fechaPrimeraSesion: fPrim,
+                    fechaPrimeraSesion: fPrimParsed,
+                    fechaPrimeraSesionSinAntecedente: fPrimParsed == nil,
                     esActivo: srv.esActivo,
                     esMenorDeEdad: srv.esMenorDeEdad,
                     parentescoApoderado: srv.parentescoApoderado,
@@ -1619,7 +1783,7 @@ final class SincroniaCloudManager: ObservableObject {
             valorSesion: p.valorSesion,
             modalidad: p.modalidad.rawValue,
             fechaRegistro: SincroniaCloudISO.format(p.fechaRegistro),
-            fechaPrimeraSesion: SincroniaCloudISO.format(p.fechaPrimeraSesion),
+            fechaPrimeraSesion: (!p.fechaPrimeraSesionSinAntecedente ? p.fechaPrimeraSesion : nil).map { SincroniaCloudISO.format($0) },
             esActivo: p.esActivo,
             esMenorDeEdad: p.esMenorDeEdad,
             parentescoApoderado: p.parentescoApoderado,
@@ -1696,7 +1860,9 @@ final class SincroniaCloudManager: ObservableObject {
     }
 
     private func actualizarMetadataCuenta(_ account: WebAccountDTO, quota: WebQuotaDTO) {
+        let prevUser = userId
         userId = account.userId
+        SincroniaPerfilAvatarManager.shared.descartarImagenAlCerrarOCambiarCuenta(cuentaAnterior: prevUser, nuevaCuenta: account.userId)
         email = account.email
         nombreCompleto = account.fullName
         tieneContrasena = account.hasPassword ?? tieneContrasena
@@ -1850,8 +2016,54 @@ final class SincroniaCloudManager: ObservableObject {
         return try JSONDecoder().decode(Res.self, from: data)
     }
 
+    // MARK: - Envío Automático de Correos a Pacientes
+    private struct WebNotificationEmailRequest: Encodable {
+        let to: String
+        let subject: String
+        let message: String
+    }
+
+    private struct WebNotificationEmailResponse: Decodable {
+        let ok: Bool?
+        let message: String?
+    }
+
+    @discardableResult
+    func enviarCorreoNotificacion(a destinatario: String, asunto: String, mensaje: String) async -> Bool {
+        let correoLimpio = destinatario.trimmingCharacters(in: .whitespacesAndNewlines)
+        let asuntoLimpio = asunto.trimmingCharacters(in: .whitespacesAndNewlines)
+        let mensajeLimpio = mensaje.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard estaAutenticado, !tokenJWT.isEmpty,
+              correoLimpio.contains("@"), correoLimpio.contains("."),
+              !asuntoLimpio.isEmpty, !mensajeLimpio.isEmpty else {
+            return false
+        }
+        do {
+            let payload = WebNotificationEmailRequest(
+                to: correoLimpio,
+                subject: asuntoLimpio,
+                message: mensajeLimpio
+            )
+            let res: WebNotificationEmailResponse = try await requestJSON(
+                path: "/api/v1/web/notifications/email",
+                method: "POST",
+                body: payload,
+                bearerToken: tokenJWT
+            )
+            return res.ok ?? true
+        } catch {
+            return false
+        }
+    }
+
     // MARK: - API Agenda Pública (/agendar/<slug>)
     func obtenerConfigAgendaPublica() async throws -> WebBookingSettingsDTO {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--demo-v12-calendarios"),
+           let demo = SincroniaBookingCache.shared.settings {
+            return demo
+        }
+        #endif
         guard estaAutenticado, !tokenJWT.isEmpty else { throw SincroniaCloudError.noAutenticado }
         let res: WebBookingSettingsDTO = try await requestJSON(
             path: "/api/v1/web/booking/settings",

@@ -51,14 +51,8 @@ struct TarjetaDestacadaAgendaPublicaView: View {
                         if let url = URL(string: urlPublica) {
                             ShareLink(item: url) {
                                 Label("Compartir", systemImage: "square.and.arrow.up")
-                                    .font(.footnote.bold())
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 9)
-                                    .padding(.horizontal, 10)
-                                    .background(TemaSalud.primario.opacity(0.12))
-                                    .foregroundStyle(TemaSalud.primario)
-                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                             }
+                            .buttonStyle(SincroniaSecondaryButtonStyle(minHeight: 44, cornerRadius: 14, compacto: true))
                         }
                         botonConfigurar(primario: false)
                     }
@@ -69,14 +63,8 @@ struct TarjetaDestacadaAgendaPublicaView: View {
                             if let url = URL(string: urlPublica) {
                                 ShareLink(item: url) {
                                     Label("Compartir", systemImage: "square.and.arrow.up")
-                                        .font(.footnote.bold())
-                                        .frame(maxWidth: .infinity)
-                                        .padding(.vertical, 9)
-                                        .padding(.horizontal, 10)
-                                        .background(TemaSalud.primario.opacity(0.12))
-                                        .foregroundStyle(TemaSalud.primario)
-                                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                                 }
+                                .buttonStyle(SincroniaSecondaryButtonStyle(minHeight: 44, cornerRadius: 14, compacto: true))
                             }
                         }
                         botonConfigurar(primario: false)
@@ -124,10 +112,10 @@ struct TarjetaDestacadaAgendaPublicaView: View {
                     .foregroundStyle(TemaSalud.primario)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text("Sitio Personal de Reservas")
+                Text("Agenda online")
                     .font(.subheadline.bold())
                     .foregroundStyle(.primary)
-                Text(compacto ? "Comparte tu link para que pacientes reserven hora directo" : "Configura enlace, horarios y prestaciones")
+                Text(compacto ? "Comparte tu enlace para que pacientes reserven hora directo" : "Configura enlace, horarios y prestaciones")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -152,33 +140,30 @@ struct TarjetaDestacadaAgendaPublicaView: View {
                 enlaceCopiado = false
             }
         } label: {
-            Label(enlaceCopiado ? "Copiado" : "Copiar link", systemImage: enlaceCopiado ? "checkmark" : "doc.on.doc")
-                .font(.footnote.bold())
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 9)
-                .padding(.horizontal, 10)
-                .background((enlaceCopiado ? TemaSalud.exito : TemaSalud.primario).opacity(0.13))
-                .foregroundStyle(enlaceCopiado ? TemaSalud.exito : TemaSalud.primario)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            Label(enlaceCopiado ? "Copiado" : "Copiar enlace", systemImage: enlaceCopiado ? "checkmark" : "doc.on.doc")
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SincroniaSecondaryButtonStyle(color: enlaceCopiado ? TemaSalud.exito : TemaSalud.primario, minHeight: 44, cornerRadius: 14, compacto: true))
     }
 
+    @ViewBuilder
     private func botonConfigurar(primario: Bool) -> some View {
-        Button(action: onConfigurar) {
-            Label(
-                bookingCache.enabled ? "Configurar" : "Activar Sitio de Reservas",
-                systemImage: bookingCache.enabled ? "slider.horizontal.3" : "arrow.right.circle.fill"
-            )
-            .font(.footnote.bold())
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 10)
-            .padding(.horizontal, 12)
-            .background(primario ? AnyShapeStyle(TemaSalud.gradienteSalud) : AnyShapeStyle(TemaSalud.fondoSuave))
-            .foregroundStyle(primario ? Color.white : Color.primary)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        if primario {
+            Button(action: onConfigurar) {
+                Label(
+                    bookingCache.enabled ? "Configurar" : "Activar Agenda online",
+                    systemImage: bookingCache.enabled ? "slider.horizontal.3" : "arrow.right.circle.fill"
+                )
+            }
+            .buttonStyle(SincroniaPrimaryButtonStyle(minHeight: 48, cornerRadius: 14))
+        } else {
+            Button(action: onConfigurar) {
+                Label(
+                    bookingCache.enabled ? "Configurar" : "Activar Agenda online",
+                    systemImage: bookingCache.enabled ? "slider.horizontal.3" : "arrow.right.circle.fill"
+                )
+            }
+            .buttonStyle(SincroniaSecondaryButtonStyle(color: .primary, minHeight: 44, cornerRadius: 14, compacto: true))
         }
-        .buttonStyle(.plain)
     }
 }
 
@@ -255,23 +240,6 @@ struct SincroniaBookingConfigView: View {
         }
         .navigationTitle("Sitio Personal de Reservas")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if cloudManager.estaAutenticado, draft != nil {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        Task { await guardarCambios() }
-                    } label: {
-                        if guardando {
-                            ProgressView()
-                        } else {
-                            Text("Guardar")
-                                .bold()
-                        }
-                    }
-                    .disabled(guardando)
-                }
-            }
-        }
         .task {
             if cloudManager.estaAutenticado {
                 await cargarConfiguracion()
@@ -676,20 +644,17 @@ struct SincroniaBookingConfigView: View {
             Button {
                 Task { await guardarCambios() }
             } label: {
-                HStack {
-                    Spacer()
+                HStack(spacing: 8) {
                     if guardando {
-                        ProgressView().tint(.white).padding(.trailing, 6)
+                        ProgressView().tint(.white)
                     }
-                    Text(guardando ? "Guardando..." : (hayCambios ? "Guardar Cambios en Agenda Pública" : "Configuración Guardada"))
-                        .font(.headline)
-                    Spacer()
+                    Text(guardando ? "Guardando..." : (hayCambios ? "Guardar cambios" : "Configuración guardada"))
                 }
-                .foregroundStyle(.white)
-                .padding(.vertical, 8)
             }
-            .listRowBackground(TemaSalud.primario)
+            .buttonStyle(SincroniaPrimaryButtonStyle())
             .disabled(guardando)
+            .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+            .listRowBackground(Color.clear)
         }
     }
 
@@ -975,36 +940,82 @@ private extension Array {
     }
 }
 
+struct ReglaTiempoPreset: Identifiable, Hashable {
+    let titulo: String
+    let valor: Int
+    var id: Int { valor }
+}
+
 struct ReglaTiempoCarruselRow: View {
     let titulo: String
     let valorTexto: String
     @Binding var seleccion: Int
     let valores: [Int]
     let etiquetaValor: (Int) -> String
+    var presets: [ReglaTiempoPreset] = []
+    var ejemplo: String? = nil
+    var isExpandedExternal: Binding<Bool>? = nil
     var alCambiar: () -> Void = {}
 
-    @State private var expandido = false
+    @State private var expandidoInterno = false
+
+    private var expandidoBinding: Binding<Bool> {
+        isExpandedExternal ?? $expandidoInterno
+    }
 
     var body: some View {
-        DisclosureGroup(isExpanded: $expandido) {
-            Picker(titulo, selection: Binding(
-                get: { seleccion },
-                set: { nuevo in
-                    seleccion = nuevo
-                    alCambiar()
+        VStack(alignment: .leading, spacing: 8) {
+            DisclosureGroup(isExpanded: expandidoBinding) {
+                VStack(alignment: .leading, spacing: 8) {
+                    if !presets.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) {
+                                ForEach(presets) { preset in
+                                    let activo = seleccion == preset.valor
+                                    Button {
+                                        seleccion = preset.valor
+                                        alCambiar()
+                                    } label: {
+                                        Text(preset.titulo)
+                                            .font(.caption.weight(.semibold))
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 6)
+                                            .background(activo ? TemaSalud.primario : TemaSalud.fondoSuave)
+                                            .foregroundStyle(activo ? .white : .primary)
+                                            .clipShape(Capsule())
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                    }
+
+                    Picker(titulo, selection: Binding(
+                        get: { seleccion },
+                        set: { nuevo in
+                            seleccion = nuevo
+                            alCambiar()
+                        }
+                    )) {
+                        ForEach(valores, id: \.self) { val in
+                            Text(etiquetaValor(val)).tag(val)
+                        }
+                    }
+                    .pickerStyle(.wheel)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 145)
+                    .clipped()
                 }
-            )) {
-                ForEach(valores, id: \.self) { val in
-                    Text(etiquetaValor(val)).tag(val)
-                }
+            } label: {
+                LabeledContent(titulo, value: valorTexto)
+                    .contentShape(Rectangle())
             }
-            .pickerStyle(.wheel)
-            .frame(maxWidth: .infinity)
-            .frame(height: 150)
-            .clipped()
-        } label: {
-            LabeledContent(titulo, value: valorTexto)
-                .contentShape(Rectangle())
+
+            if let ejemplo, !ejemplo.isEmpty {
+                Text(ejemplo)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 }

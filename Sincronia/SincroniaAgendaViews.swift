@@ -12,6 +12,29 @@ private struct BorradorNuevaCitaAgenda: Identifiable {
     let id = UUID()
     let fecha: Date
     let hora: String?
+    var sugerirProximoDisponible: Bool = false
+}
+
+private enum ItemCronologicoDia: Identifiable {
+    case sesionGrupo(BloqueHorarioAgrupado)
+    case bloqueo(BloqueoAgenda)
+    case externo(SincroniaExternalBusyEvent)
+
+    var id: String {
+        switch self {
+        case .sesionGrupo(let g): return "g-\(g.id)"
+        case .bloqueo(let b): return "b-\(b.id.uuidString)"
+        case .externo(let e): return "e-\(e.id)"
+        }
+    }
+
+    var inicio: Date {
+        switch self {
+        case .sesionGrupo(let g): return g.inicio
+        case .bloqueo(let b): return b.fechaInicio
+        case .externo(let e): return e.start
+        }
+    }
 }
 
 private struct ContextoBloqueoAgendaSheet: Identifiable {
@@ -26,6 +49,7 @@ private struct ContextoBloqueoAgendaSheet: Identifiable {
 struct AgendaView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @ObservedObject private var router = SincroniaNavegacionRouter.shared
     @ObservedObject private var calendarManager = SincroniaCalendarManager.shared
@@ -45,6 +69,7 @@ struct AgendaView: View {
     @State private var fechaSeleccionada: Date = Date()
     @State private var mesVisible: Date = Date()
     @State private var calendarioColapsado: Bool = false
+    @State private var scrollHoyNonce: Int = 0
 
     // Hojas modales
     @State private var borradorNuevaCita: BorradorNuevaCitaAgenda? = nil
@@ -81,12 +106,29 @@ struct AgendaView: View {
             .filter { $0.allDay && $0.ocupaDia(fechaSeleccionada) }
     }
 
+    private var actividadesDiaSeleccionado: SincroniaAgendaDominio.ActividadesVisiblesDia {
+        SincroniaAgendaDominio.actividadesVisiblesEnDia(
+            fechaSeleccionada,
+            citas: citas,
+            bloqueos: bloqueos,
+            externos: calendarManager.externalBusyEvents,
+            calendario: cal
+        )
+    }
+
     private var hayCalendarioExternoActivo: Bool {
         calendarManager.appleCalendarEnabled || (calendarManager.cloudStatus?.googleConnected == true)
     }
 
     private var gruposDelDia: [BloqueHorarioAgrupado] {
         SincroniaAgendaDominio.agruparPorInicio(citasDelDia, calendario: cal)
+    }
+
+    private var itemsCronologicosDelDia: [ItemCronologicoDia] {
+        let g = gruposDelDia.map { ItemCronologicoDia.sesionGrupo($0) }
+        let b = bloqueosDelDia.map { ItemCronologicoDia.bloqueo($0) }
+        let e = externosTimedDelDia.map { ItemCronologicoDia.externo($0) }
+        return (g + b + e).sorted { $0.inicio < $1.inicio }
     }
 
     var body: some View {
@@ -97,10 +139,18 @@ struct AgendaView: View {
                     .padding(.top, 6)
                     .padding(.bottom, 10)
 
-                if modo == .mes {
+                ZStack {
                     vistaModoMes
-                } else {
+                        .opacity(modo == .mes ? 1 : 0)
+                        .allowsHitTesting(modo == .mes)
+                        .accessibilityHidden(modo != .mes)
+                        .zIndex(modo == .mes ? 1 : 0)
+
                     vistaModoDia
+                        .opacity(modo == .dia ? 1 : 0)
+                        .allowsHitTesting(modo == .dia)
+                        .accessibilityHidden(modo != .dia)
+                        .zIndex(modo == .dia ? 1 : 0)
                 }
             }
             .background(TemaSalud.fondoSuave)
@@ -110,7 +160,7 @@ struct AgendaView: View {
                     Button {
                         mostrarCalendarios = true
                     } label: {
-                        Image(systemName: hayCalendarioExternoActivo ? "calendar.badge.checkmark" : "calendar.badge.plus")
+                        Image(systemName: hayCalendarioExternoActivo ? "calendar.badge.checkmark" : "calendar")
                     }
                     .tint(TemaSalud.indigo)
                     .accessibilityLabel("Calendarios conectados")
@@ -141,7 +191,11 @@ struct AgendaView: View {
                 barraAccionesInferior
             }
             .sheet(item: $borradorNuevaCita) { borrador in
-                FormularioCitaView(fechaInicial: borrador.fecha, horaInicial: borrador.hora)
+                FormularioCitaView(
+                    fechaInicial: borrador.fecha,
+                    horaInicial: borrador.hora,
+                    sugerirProximoDisponible: borrador.sugerirProximoDisponible
+                )
             }
             .sheet(item: $contextoBloqueo) { ctx in
                 FormularioBloqueoAgendaView(
@@ -196,6 +250,7 @@ struct AgendaView: View {
                     mostrarCalendarios = true
                 }
                 #endif
+                aplicarNavegacionAgendaRouter()
             }
             .onReceive(router.$filtroAgendaPasadasSinConfirmar) { activar in
                 if activar {
@@ -203,6 +258,33 @@ struct AgendaView: View {
                     mostrarConfirmarPasadas = true
                 }
             }
+            .onChange(of: router.agendaSolicitarDiaHoyNonce) { _, _ in
+                withAnimation(.snappy(duration: 0.2)) {
+                    modo = .dia
+                    let hoy = Date()
+                    fechaSeleccionada = hoy
+                    mesVisible = hoy
+                    scrollHoyNonce &+= 1
+                }
+            }
+            .onChange(of: router.agendaFechaDestinoSolicitada) { _, _ in
+                aplicarNavegacionAgendaRouter()
+            }
+        }
+    }
+
+    private func aplicarNavegacionAgendaRouter() {
+        if let fechaDestino = router.agendaFechaDestinoSolicitada {
+            router.agendaFechaDestinoSolicitada = nil
+            withAnimation(.snappy(duration: 0.2)) {
+                fechaSeleccionada = fechaDestino
+                mesVisible = fechaDestino
+                modo = .dia
+            }
+        }
+        if let citaDestino = router.agendaCitaAbrirSolicitada {
+            router.agendaCitaAbrirSolicitada = nil
+            citaSeleccionada = citaDestino
         }
     }
 
@@ -227,6 +309,7 @@ struct AgendaView: View {
                     let hoy = Date()
                     fechaSeleccionada = hoy
                     mesVisible = hoy
+                    scrollHoyNonce &+= 1
                 }
             }
             .buttonStyle(.bordered)
@@ -239,26 +322,24 @@ struct AgendaView: View {
     // MARK: Barra Única Inferior de Acción (§6)
 
     private var barraAccionesInferior: some View {
-        HStack(spacing: 10) {
+        let barLayout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 12))
+            : AnyLayout(HStackLayout(spacing: 12))
+
+        return barLayout {
             Button {
                 borradorNuevaCita = BorradorNuevaCitaAgenda(fecha: fechaSeleccionada, hora: nil)
             } label: {
                 Label("Agendar", systemImage: "calendar.badge.plus")
-                    .font(.subheadline.weight(.semibold))
-                    .frame(maxWidth: .infinity, minHeight: 42)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(TemaSalud.primario)
+            .buttonStyle(SincroniaPrimaryButtonStyle(minHeight: 48, cornerRadius: 14, compacto: true))
 
             Button {
                 contextoBloqueo = ContextoBloqueoAgendaSheet(fecha: fechaSeleccionada, hora: "13:00", bloqueoExistente: nil)
             } label: {
                 Label("Bloquear horario", systemImage: "lock.fill")
-                    .font(.subheadline.weight(.semibold))
-                    .frame(maxWidth: .infinity, minHeight: 42)
             }
-            .buttonStyle(.bordered)
-            .tint(TemaSalud.indigo)
+            .buttonStyle(SincroniaSecondaryButtonStyle(color: TemaSalud.indigo, minHeight: 48, cornerRadius: 14, compacto: true))
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
@@ -307,31 +388,16 @@ struct AgendaView: View {
                     }
                 }
 
-                if gruposDelDia.isEmpty && bloqueosDelDia.isEmpty && externosTimedDelDia.isEmpty {
-                    SincroniaSeccionCard {
-                        VStack(spacing: 8) {
-                            Image(systemName: "calendar")
-                                .font(.title2)
-                                .foregroundStyle(.secondary)
-                            Text("Día libre")
-                                .font(.subheadline.weight(.semibold))
-                            Text("No tienes sesiones ni bloqueos programados para este día.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .multilineTextAlignment(.center)
+                if !itemsCronologicosDelDia.isEmpty {
+                    ForEach(itemsCronologicosDelDia) { item in
+                        switch item {
+                        case .sesionGrupo(let grupo):
+                            tarjetaGrupoAgenda(grupo)
+                        case .bloqueo(let bloqueo):
+                            tarjetaBloqueoAgenda(bloqueo)
+                        case .externo(let ev):
+                            tarjetaEventoExterno(ev)
                         }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                    }
-                } else {
-                    ForEach(gruposDelDia) { grupo in
-                        tarjetaGrupoAgenda(grupo)
-                    }
-                    ForEach(bloqueosDelDia) { bloqueo in
-                        tarjetaBloqueoAgenda(bloqueo)
-                    }
-                    ForEach(externosTimedDelDia) { ev in
-                        tarjetaEventoExterno(ev)
                     }
                 }
             }
@@ -341,13 +407,7 @@ struct AgendaView: View {
     }
 
     private var resumenDiaTexto: String {
-        let s = citasDelDia.count
-        let b = bloqueosDelDia.count
-        if s == 0 && b == 0 { return "Sin actividades" }
-        var partes: [String] = []
-        if s > 0 { partes.append(SincroniaFormato.plural(s, "sesión", "sesiones")) }
-        if b > 0 { partes.append(SincroniaFormato.plural(b, "bloqueo", "bloqueos")) }
-        return partes.joined(separator: " · ")
+        actividadesDiaSeleccionado.resumenSubtitulo
     }
 
     // MARK: Vista Modo Día (Navegación diaria + Timeline limpio)
@@ -360,7 +420,7 @@ struct AgendaView: View {
                 } label: {
                     Image(systemName: "chevron.left")
                         .font(.subheadline.weight(.semibold))
-                        .frame(width: 38, height: 38)
+                        .frame(width: 44, height: 44)
                         .background(TemaSalud.tarjeta)
                         .clipShape(Circle())
                 }
@@ -383,7 +443,7 @@ struct AgendaView: View {
                 } label: {
                     Image(systemName: "chevron.right")
                         .font(.subheadline.weight(.semibold))
-                        .frame(width: 38, height: 38)
+                        .frame(width: 44, height: 44)
                         .background(TemaSalud.tarjeta)
                         .clipShape(Circle())
                 }
@@ -408,6 +468,8 @@ struct AgendaView: View {
 
             AgendaDiaTimelineView(
                 fechaDia: fechaSeleccionada,
+                estaVisible: modo == .dia,
+                scrollHoyNonce: scrollHoyNonce,
                 citasDelDia: citasDelDia,
                 bloqueosDelDia: bloqueosDelDia,
                 externosTimedDelDia: externosTimedDelDia,
@@ -435,29 +497,36 @@ struct AgendaView: View {
         if grupo.citas.count == 1, let cita = grupo.citas.first {
             tarjetaCitaUnica(cita)
         } else {
+            let ordenadas = grupo.citas.sorted { $0.fecha < $1.fecha }
+            let visibles = Array(ordenadas.prefix(2))
+            let resumenAccesible = ordenadas.map { c in
+                let nombre = pacientes.first(where: { $0.id == c.pacienteID })?.nombre ?? c.nombrePaciente
+                return "\(SincroniaFormato.hora(c.fecha)) \(nombre)"
+            }.joined(separator: ", ")
+
             SincroniaSeccionCard {
                 Button {
                     grupoSuperpuestoSeleccionado = grupo
                 } label: {
                     HStack(spacing: 12) {
-                        VStack(alignment: .center, spacing: 2) {
-                            Text(SincroniaFormato.hora(grupo.inicio))
-                                .font(.subheadline.bold().monospacedDigit())
-                                .foregroundStyle(TemaSalud.primario)
-                            Text("\(grupo.citas.count) ses.")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                        .frame(width: 56)
-
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(SincroniaFormato.plural(grupo.citas.count, "sesión en este horario", "sesiones superpuestas"))
+                            Text("\(grupo.citas.count) sesiones coinciden en horario")
                                 .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.primary)
-                            Text(grupo.citas.map(\.nombrePaciente).joined(separator: ", "))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(2)
+                                .foregroundStyle(TemaSalud.primario)
+
+                            ForEach(visibles) { c in
+                                let nombre = pacientes.first(where: { $0.id == c.pacienteID })?.nombre ?? c.nombrePaciente
+                                Text("\(SincroniaFormato.hora(c.fecha)) · \(nombre)")
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+                            }
+
+                            if ordenadas.count > 2 {
+                                Text("Ver las \(ordenadas.count) sesiones")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(TemaSalud.primario)
+                            }
                         }
 
                         Spacer()
@@ -465,8 +534,12 @@ struct AgendaView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("\(grupo.citas.count) sesiones coinciden en horario: \(resumenAccesible)")
             }
         }
     }
@@ -484,12 +557,18 @@ struct AgendaView: View {
             modoDemo: false,
             ahora: Date()
         )
+        let badgeUnico: (texto: String, icono: String?, color: Color) = {
+            if case .pagoAnticipado = estadoOp {
+                return ("Anticipo", "creditcard.fill", TemaSalud.indigo)
+            }
+            return (estadoOp.tituloCortoBadge, estadoOp.icono, estadoOp.color)
+        }()
 
         SincroniaSeccionCard {
             Button {
                 citaSeleccionada = cita
             } label: {
-                HStack(spacing: 10) {
+                HStack(alignment: .center, spacing: 10) {
                     VStack(alignment: .center, spacing: 2) {
                         Text(SincroniaFormato.hora(cita.fecha))
                             .font(.subheadline.bold().monospacedDigit())
@@ -504,22 +583,34 @@ struct AgendaView: View {
                         Text(pac?.nombre ?? cita.nombrePaciente)
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.primary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.85)
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.9)
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         if let desambiguador {
                             Text(desambiguador)
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
+                                .lineLimit(1)
                         }
                         Text(cita.modalidad.rawValue)
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+
+                        if dynamicTypeSize.isAccessibilitySize {
+                            SincroniaPillBadge(texto: badgeUnico.texto, icono: badgeUnico.icono, color: badgeUnico.color)
+                                .padding(.top, 2)
+                        }
                     }
+                    .layoutPriority(1)
 
-                    Spacer(minLength: 6)
-
-                    SincroniaPillBadge(texto: estadoOp.tituloCortoBadge, color: estadoOp.color)
-                        .fixedSize()
+                    if !dynamicTypeSize.isAccessibilitySize {
+                        SincroniaPillBadge(texto: badgeUnico.texto, icono: badgeUnico.icono, color: badgeUnico.color)
+                            .lineLimit(1)
+                            .fixedSize()
+                    }
                 }
             }
             .buttonStyle(.plain)
@@ -549,7 +640,11 @@ struct AgendaView: View {
                         .frame(width: 28)
 
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Bloqueo · \(bloqueo.motivo)")
+                        let motivoLimpio = bloqueo.motivo.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let tituloBloqueo = (motivoLimpio.isEmpty || motivoLimpio == "Horario reservado" || motivoLimpio == "Horario bloqueado")
+                            ? "Horario bloqueado"
+                            : "Horario bloqueado · \(motivoLimpio)"
+                        Text(tituloBloqueo)
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.primary)
                         Text(SincroniaFormato.rangoHorario(bloqueo.fechaInicio, duracionMinutos: bloqueo.duracionMinutos))
@@ -624,14 +719,14 @@ private struct ModalSesionesSuperpuestasSheet: View {
                                         .foregroundStyle(.secondary)
                                 }
                                 Spacer()
-                                SincroniaPillBadge(texto: estadoOp.tituloCortoBadge, color: estadoOp.color)
+                                SincroniaPillBadge(texto: estadoOp.tituloCortoBadge, icono: estadoOp.icono, color: estadoOp.color)
                             }
                         }
                         .buttonStyle(.plain)
                     }
                 }
             }
-            .navigationTitle("Sesiones superpuestas")
+            .navigationTitle("Sesiones que coinciden")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -646,6 +741,8 @@ private struct ModalSesionesSuperpuestasSheet: View {
 
 private struct AgendaDiaTimelineView: View {
     let fechaDia: Date
+    let estaVisible: Bool
+    let scrollHoyNonce: Int
     let citasDelDia: [Cita]
     let bloqueosDelDia: [BloqueoAgenda]
     let externosTimedDelDia: [SincroniaExternalBusyEvent]
@@ -659,8 +756,26 @@ private struct AgendaDiaTimelineView: View {
     let alTocarBloqueo: (BloqueoAgenda) -> Void
     let alTocarHorarioLibre: (String) -> Void
 
+    @State private var diaYaPosicionado: Date? = nil
+    @State private var diaPosicionadoTeniaEventos: Bool = false
     private let cal = SincroniaFormato.calendarioConsulta
     private let altoPorHora: CGFloat = 68
+
+    private var cantidadEventosDia: Int {
+        citasDelDia.count + bloqueosDelDia.count + externosTimedDelDia.count
+    }
+
+    private var horaFocoSugerida: Int {
+        SincroniaAgendaDominio.horaFocoInicialDia(
+            fechaDia: fechaDia,
+            citasDelDia: citasDelDia,
+            bloqueosDelDia: bloqueosDelDia,
+            externosTimedDelDia: externosTimedDelDia,
+            rangoHoras: rangoHoras,
+            ahora: Date(),
+            calendario: cal
+        )
+    }
 
     private var rangoHoras: ClosedRange<Int> {
         var minH = 8
@@ -672,6 +787,19 @@ private struct AgendaDiaTimelineView: View {
             minH = min(minH, hIni)
             maxH = max(maxH, min(23, hFin))
         }
+        for b in bloqueosDelDia {
+            let hIni = cal.component(.hour, from: b.fechaInicio)
+            let fin = b.fechaInicio.addingTimeInterval(TimeInterval(max(15, b.duracionMinutos) * 60))
+            let hFin = cal.component(.hour, from: fin) + 1
+            minH = min(minH, hIni)
+            maxH = max(maxH, min(23, hFin))
+        }
+        for ev in externosTimedDelDia {
+            let hIni = cal.component(.hour, from: ev.start)
+            let hFin = cal.component(.hour, from: ev.end) + 1
+            minH = min(minH, hIni)
+            maxH = max(maxH, min(23, hFin))
+        }
         return minH...maxH
     }
 
@@ -680,162 +808,236 @@ private struct AgendaDiaTimelineView: View {
     }
 
     var body: some View {
-        ScrollView {
-            ZStack(alignment: .topLeading) {
-                // Grilla limpia de horas tocables sin texto repetitivo "Disponible"
-                VStack(spacing: 0) {
-                    ForEach(Array(rangoHoras), id: \.self) { hora in
-                        let horaTexto = String(format: "%02d:00", hora)
-                        HStack(alignment: .top, spacing: 10) {
-                            Text(horaTexto)
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                                .frame(width: 44, alignment: .trailing)
-                                .offset(y: -6)
+        ScrollViewReader { proxy in
+            ScrollView {
+                ZStack(alignment: .topLeading) {
+                    // Grilla limpia de horas tocables sin texto repetitivo "Disponible"
+                    VStack(spacing: 0) {
+                        ForEach(Array(rangoHoras), id: \.self) { hora in
+                            let horaTexto = String(format: "%02d:00", hora)
+                            HStack(alignment: .top, spacing: 10) {
+                                Text(horaTexto)
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 44, alignment: .trailing)
+                                    .offset(y: -6)
 
-                            VStack(spacing: 0) {
-                                Divider()
-                                Color.clear
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                    .contentShape(Rectangle())
-                                    .onTapGesture {
-                                        alTocarHorarioLibre(horaTexto)
-                                    }
-                                    .accessibilityLabel("Espacio libre a las \(horaTexto)")
-                                    .accessibilityHint("Toca dos veces para agendar una sesión")
+                                VStack(spacing: 0) {
+                                    Divider()
+                                    Color.clear
+                                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                        .contentShape(Rectangle())
+                                        .onTapGesture {
+                                            alTocarHorarioLibre(horaTexto)
+                                        }
+                                        .accessibilityLabel("Espacio libre a las \(horaTexto)")
+                                        .accessibilityHint("Toca dos veces para agendar una sesión")
+                                }
+                            }
+                            .frame(height: altoPorHora)
+                            .id("hora-\(hora)")
+                        }
+                    }
+                    .padding(.horizontal, 16)
+
+                    GeometryReader { geo in
+                        let anchoUtil = max(120, geo.size.width - 86)
+                        let xInicio: CGFloat = 70
+
+                        // Línea de hora actual detrás de bloqueos y sesiones
+                        if cal.isDateInToday(fechaDia) {
+                            let ahora = Date()
+                            let yNow = offsetY(para: ahora)
+                            if yNow >= 0 {
+                                HStack(spacing: 4) {
+                                    Circle()
+                                        .fill(TemaSalud.alerta)
+                                        .frame(width: 8, height: 8)
+                                    Rectangle()
+                                        .fill(TemaSalud.alerta)
+                                        .frame(height: 1.5)
+                                }
+                                .frame(width: anchoUtil + 16)
+                                .offset(x: xInicio - 12, y: yNow - 4)
+                                .zIndex(0)
+                                .allowsHitTesting(false)
                             }
                         }
-                        .frame(height: altoPorHora)
-                    }
-                }
-                .padding(.horizontal, 16)
 
-                // Bloqueos de horario
-                GeometryReader { geo in
-                    let anchoUtil = max(120, geo.size.width - 86)
-                    let xInicio: CGFloat = 70
+                        // Bloqueos de horario
+                        ForEach(bloqueosDelDia) { bloqueo in
+                            let y = offsetY(para: bloqueo.fechaInicio)
+                            let h = max(34, (CGFloat(bloqueo.duracionMinutos) / 60.0) * altoPorHora)
+                            let motivoLimpio = bloqueo.motivo.trimmingCharacters(in: .whitespacesAndNewlines)
+                            let rangoTxt = SincroniaFormato.rangoHorario(bloqueo.fechaInicio, duracionMinutos: bloqueo.duracionMinutos)
+                            let etiqueta = (motivoLimpio.isEmpty || motivoLimpio == "Horario reservado" || motivoLimpio == "Horario bloqueado")
+                                ? "Horario bloqueado · \(rangoTxt)"
+                                : "Bloqueo · \(motivoLimpio) · \(rangoTxt)"
+                            Button {
+                                alTocarBloqueo(bloqueo)
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "lock.fill")
+                                        .font(.caption)
+                                    Text(etiqueta)
+                                        .font(.caption.weight(.semibold))
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.85)
+                                    Spacer()
+                                }
+                                .padding(.horizontal, 10)
+                                .frame(width: anchoUtil, height: h, alignment: .leading)
+                                .background(TemaSalud.indigo.opacity(0.16))
+                                .foregroundStyle(TemaSalud.indigo)
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .strokeBorder(TemaSalud.indigo.opacity(0.35), lineWidth: 1)
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .offset(x: xInicio, y: y)
+                            .zIndex(1)
+                        }
 
-                    ForEach(bloqueosDelDia) { bloqueo in
-                        let y = offsetY(para: bloqueo.fechaInicio)
-                        let h = max(34, (CGFloat(bloqueo.duracionMinutos) / 60.0) * altoPorHora)
-                        Button {
-                            alTocarBloqueo(bloqueo)
-                        } label: {
+                        // Eventos externos
+                        ForEach(externosTimedDelDia) { ev in
+                            let y = offsetY(para: ev.start)
+                            let h = max(30, (CGFloat(ev.duracionMinutos) / 60.0) * altoPorHora)
                             HStack(spacing: 6) {
-                                Image(systemName: "lock.fill")
+                                Image(systemName: "calendar")
+                                    .font(.caption2)
+                                Text("\(ev.title) · \(ev.calendarName)")
                                     .font(.caption)
-                                Text("Bloqueo · \(bloqueo.motivo)")
-                                    .font(.caption.weight(.semibold))
                                     .lineLimit(1)
                                 Spacer()
                             }
                             .padding(.horizontal, 10)
                             .frame(width: anchoUtil, height: h, alignment: .leading)
-                            .background(TemaSalud.indigo.opacity(0.14))
-                            .foregroundStyle(TemaSalud.indigo)
+                            .background(Color.secondary.opacity(0.14))
+                            .foregroundStyle(.secondary)
                             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .strokeBorder(TemaSalud.indigo.opacity(0.35), lineWidth: 1)
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .offset(x: xInicio, y: y)
-                    }
-
-                    // Eventos externos
-                    ForEach(externosTimedDelDia) { ev in
-                        let y = offsetY(para: ev.start)
-                        let h = max(30, (CGFloat(ev.duracionMinutos) / 60.0) * altoPorHora)
-                        HStack(spacing: 6) {
-                            Image(systemName: "calendar")
-                                .font(.caption2)
-                            Text("\(ev.title) · \(ev.calendarName)")
-                                .font(.caption)
-                                .lineLimit(1)
-                            Spacer()
-                        }
-                        .padding(.horizontal, 10)
-                        .frame(width: anchoUtil, height: h, alignment: .leading)
-                        .background(Color.secondary.opacity(0.14))
-                        .foregroundStyle(.secondary)
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .offset(x: xInicio, y: y)
-                    }
-
-                    // Sesiones (simples o agrupadas)
-                    ForEach(grupos) { grupo in
-                        let y = offsetY(para: grupo.inicio)
-                        if grupo.citas.count == 1, let cita = grupo.citas.first {
-                            let h = max(48, (CGFloat(max(25, cita.duracion)) / 60.0) * altoPorHora)
-                            eventoUnicoView(cita: cita, ancho: anchoUtil, alto: h)
-                                .offset(x: xInicio, y: y)
-                        } else if grupo.citas.count == 2 && permiteColumnasLadoALado {
-                            let colW = (anchoUtil - 6) / 2
-                            HStack(spacing: 6) {
-                                ForEach(grupo.citas) { cita in
-                                    let h = max(48, (CGFloat(max(25, cita.duracion)) / 60.0) * altoPorHora)
-                                    eventoUnicoView(cita: cita, ancho: colW, alto: h)
-                                }
-                            }
                             .offset(x: xInicio, y: y)
-                        } else {
-                            // En pantallas compactas o >2 solapes: bloque único con lista de desambiguación
-                            let maxDur = grupo.citas.map(\.duracion).max() ?? 50
-                            let h = max(52, (CGFloat(max(30, maxDur)) / 60.0) * altoPorHora)
-                            Button {
-                                alTocarGrupoSuperpuesto(grupo)
-                            } label: {
-                                HStack(spacing: 8) {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(SincroniaFormato.plural(grupo.citas.count, "sesión", "sesiones superpuestas"))
-                                            .font(.caption.bold())
-                                            .foregroundStyle(TemaSalud.primario)
-                                        Text(grupo.citas.map(\.nombrePaciente).joined(separator: " · "))
-                                            .font(.caption2)
-                                            .foregroundStyle(.primary)
-                                            .lineLimit(1)
+                            .zIndex(1)
+                        }
+
+                        // Sesiones (simples o agrupadas)
+                        ForEach(grupos) { grupo in
+                            let y = offsetY(para: grupo.inicio)
+                            if grupo.citas.count == 1, let cita = grupo.citas.first {
+                                let h = max(48, (CGFloat(max(25, cita.duracion)) / 60.0) * altoPorHora)
+                                eventoUnicoView(cita: cita, ancho: anchoUtil, alto: h)
+                                    .offset(x: xInicio, y: y)
+                                    .zIndex(2)
+                            } else if grupo.citas.count == 2 && permiteColumnasLadoALado {
+                                let colW = (anchoUtil - 6) / 2
+                                HStack(spacing: 6) {
+                                    ForEach(grupo.citas) { cita in
+                                        let h = max(48, (CGFloat(max(25, cita.duracion)) / 60.0) * altoPorHora)
+                                        eventoUnicoView(cita: cita, ancho: colW, alto: h)
                                     }
-                                    Spacer()
-                                    Image(systemName: "chevron.right")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
                                 }
-                                .padding(.horizontal, 10)
-                                .frame(width: anchoUtil, height: h, alignment: .leading)
-                                .background(TemaSalud.primario.opacity(0.16))
-                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                        .strokeBorder(TemaSalud.primario, lineWidth: 1.5)
-                                )
-                            }
-                            .buttonStyle(.plain)
-                            .offset(x: xInicio, y: y)
-                        }
-                    }
+                                .offset(x: xInicio, y: y)
+                                .zIndex(2)
+                            } else {
+                                // En pantallas compactas o >2 solapes: bloque único con resumen horario y acceso completo
+                                let ordenadas = grupo.citas.sorted { $0.fecha < $1.fecha }
+                                let finGrupo = ordenadas.map { SincroniaReglasSesion.fechaFin($0) }.max() ?? grupo.inicio.addingTimeInterval(3000)
+                                let spanMinutos = max(30, Int(ceil(finGrupo.timeIntervalSince(grupo.inicio) / 60.0)))
+                                let h = max(56, (CGFloat(spanMinutos) / 60.0) * altoPorHora)
+                                let etiquetaAccesible = ordenadas.map { c in
+                                    let nom = pacientes.first(where: { $0.id == c.pacienteID })?.nombre ?? c.nombrePaciente
+                                    return "\(nom) de \(SincroniaFormato.rangoHorario(c.fecha, duracionMinutos: c.duracion))"
+                                }.joined(separator: "; ")
 
-                    // Línea de hora actual si es hoy
-                    if cal.isDateInToday(fechaDia) {
-                        let ahora = Date()
-                        let yNow = offsetY(para: ahora)
-                        if yNow >= 0 {
-                            HStack(spacing: 4) {
-                                Circle()
-                                    .fill(TemaSalud.alerta)
-                                    .frame(width: 8, height: 8)
-                                Rectangle()
-                                    .fill(TemaSalud.alerta)
-                                    .frame(height: 1.5)
+                                Button {
+                                    alTocarGrupoSuperpuesto(grupo)
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text("\(grupo.citas.count) sesiones coinciden en horario")
+                                                .font(.caption.bold())
+                                                .foregroundStyle(TemaSalud.primario)
+                                            ForEach(ordenadas.prefix(2)) { c in
+                                                let nom = pacientes.first(where: { $0.id == c.pacienteID })?.nombre ?? c.nombrePaciente
+                                                Text("\(SincroniaFormato.hora(c.fecha)) · \(nom)")
+                                                    .font(.caption2.monospacedDigit())
+                                                    .foregroundStyle(.primary)
+                                                    .lineLimit(1)
+                                            }
+                                            if ordenadas.count > 2 {
+                                                Text("Ver las \(ordenadas.count) sesiones")
+                                                    .font(.caption2.weight(.semibold))
+                                                    .foregroundStyle(TemaSalud.primario)
+                                            }
+                                        }
+                                        Spacer()
+                                        Image(systemName: "chevron.right")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 4)
+                                    .frame(width: anchoUtil, height: h, alignment: .leading)
+                                    .background(TemaSalud.primario.opacity(0.16))
+                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                            .strokeBorder(TemaSalud.primario, lineWidth: 1.5)
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityElement(children: .combine)
+                                .accessibilityLabel("\(grupo.citas.count) sesiones coinciden: \(etiquetaAccesible)")
+                                .offset(x: xInicio, y: y)
+                                .zIndex(2)
                             }
-                            .frame(width: anchoUtil + 16)
-                            .offset(x: xInicio - 12, y: yNow - 4)
                         }
                     }
                 }
+                .padding(.top, 14)
+                .padding(.bottom, 88)
             }
-            .padding(.top, 14)
-            .padding(.bottom, 88)
+            .onAppear {
+                posicionarInicialSiCorresponde(proxy: proxy, forzarSiMismoDiaVacio: false)
+            }
+            .onChange(of: estaVisible) { _, visible in
+                if visible {
+                    posicionarInicialSiCorresponde(proxy: proxy, forzarSiMismoDiaVacio: true)
+                }
+            }
+            .onChange(of: cal.startOfDay(for: fechaDia)) { _, _ in
+                posicionarInicialSiCorresponde(proxy: proxy, forzarSiMismoDiaVacio: true)
+            }
+            .onChange(of: cantidadEventosDia) { _, nuevoCount in
+                if estaVisible && !diaPosicionadoTeniaEventos && nuevoCount > 0 {
+                    posicionarInicialSiCorresponde(proxy: proxy, forzarSiMismoDiaVacio: true)
+                }
+            }
+            .onChange(of: scrollHoyNonce) { _, _ in
+                let diaObjetivo = cal.startOfDay(for: fechaDia)
+                diaYaPosicionado = diaObjetivo
+                diaPosicionadoTeniaEventos = cantidadEventosDia > 0
+                withAnimation(.snappy(duration: 0.25)) {
+                    proxy.scrollTo("hora-\(horaFocoSugerida)", anchor: .top)
+                }
+            }
+        }
+    }
+
+    private func posicionarInicialSiCorresponde(proxy: ScrollViewProxy, forzarSiMismoDiaVacio: Bool) {
+        guard estaVisible else { return }
+        let diaActual = cal.startOfDay(for: fechaDia)
+        if let previo = diaYaPosicionado, cal.isDate(previo, inSameDayAs: diaActual) {
+            if !(forzarSiMismoDiaVacio && !diaPosicionadoTeniaEventos && cantidadEventosDia > 0) {
+                return
+            }
+        }
+        diaYaPosicionado = diaActual
+        diaPosicionadoTeniaEventos = cantidadEventosDia > 0
+        let horaTarget = horaFocoSugerida
+        DispatchQueue.main.async {
+            proxy.scrollTo("hora-\(horaTarget)", anchor: .top)
         }
     }
 
@@ -884,6 +1086,8 @@ private struct AgendaDiaTimelineView: View {
             .shadow(color: .black.opacity(0.04), radius: 2, y: 1)
         }
         .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(pac?.nombre ?? cita.nombrePaciente), \(SincroniaFormato.rangoHorario(cita.fecha, duracionMinutos: cita.duracion)), \(cita.modalidad.rawValue), \(estadoOp.tituloCortoBadge)")
         .contextMenu {
             Button {
                 alTocarCita(cita)
@@ -943,7 +1147,7 @@ struct CalendarioMensualView: View {
                     mesVisible = cal.date(byAdding: .month, value: -1, to: mesVisible) ?? mesVisible
                 } label: {
                     Image(systemName: "chevron.left")
-                        .frame(width: 36, height: 36)
+                        .frame(width: 44, height: 44)
                 }
                 .accessibilityLabel("Mes anterior")
 
@@ -956,7 +1160,7 @@ struct CalendarioMensualView: View {
                     mesVisible = cal.date(byAdding: .month, value: 1, to: mesVisible) ?? mesVisible
                 } label: {
                     Image(systemName: "chevron.right")
-                        .frame(width: 36, height: 36)
+                        .frame(width: 44, height: 44)
                 }
                 .accessibilityLabel("Mes siguiente")
             }
@@ -983,8 +1187,19 @@ struct CalendarioMensualView: View {
     private func celdaDia(_ fecha: Date) -> some View {
         let seleccionada = cal.isDate(fecha, inSameDayAs: fechaSeleccionada)
         let hoy = cal.isDateInToday(fecha)
-        let tieneCitas = citas.contains { cal.isDate($0.fecha, inSameDayAs: fecha) && $0.estado != .cancelada }
-        let tieneBloqueo = bloqueos.contains { cal.isDate($0.fechaInicio, inSameDayAs: fecha) }
+        let actividad = SincroniaAgendaDominio.actividadesVisiblesEnDia(
+            fecha,
+            citas: citas,
+            bloqueos: bloqueos,
+            externos: externos,
+            calendario: cal
+        )
+        let dotColor: Color = {
+            guard actividad.tieneActividadVisible else { return Color.clear }
+            if seleccionada { return Color.white }
+            if actividad.tieneCitas { return TemaSalud.primario }
+            return TemaSalud.indigo
+        }()
 
         Button {
             fechaSeleccionada = fecha
@@ -995,18 +1210,14 @@ struct CalendarioMensualView: View {
                     .foregroundStyle(seleccionada ? Color.white : (hoy ? TemaSalud.primario : .primary))
 
                 Circle()
-                    .fill(
-                        seleccionada
-                            ? Color.white
-                            : (tieneCitas ? TemaSalud.primario : (tieneBloqueo ? TemaSalud.indigo : Color.clear))
-                    )
+                    .fill(dotColor)
                     .frame(width: 5, height: 5)
             }
-            .frame(maxWidth: .infinity, minHeight: 38)
+            .frame(maxWidth: .infinity, minHeight: 44)
             .background(
                 seleccionada
-                    ? TemaSalud.primario
-                    : (hoy ? TemaSalud.primario.opacity(0.12) : Color.clear)
+                    ? TemaSalud.primarioFondo
+                    : (hoy ? TemaSalud.primario.opacity(0.14) : Color.clear)
             )
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
@@ -1024,17 +1235,44 @@ struct FormularioBloqueoAgendaView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @Query private var bloqueos: [BloqueoAgenda]
+    @Query private var citas: [Cita]
 
     @State private var fecha: Date = Date()
     @State private var todoElDia = false
     @State private var horaInicioDate: Date = Date()
     @State private var horaFinDate: Date = Date()
-    @State private var motivo: String = "Horario reservado"
+    @State private var motivo: String = "Horario bloqueado"
     @State private var nota: String = ""
     @State private var guardando = false
     @State private var confirmacionEliminar = false
 
     private let cal = SincroniaFormato.calendarioConsulta
+
+    private var rangoBloqueoCalculado: (inicio: Date, fin: Date) {
+        let dayComps = cal.dateComponents([.year, .month, .day], from: fecha)
+        let ini: Date
+        let dur: Int
+        if todoElDia {
+            ini = cal.date(from: DateComponents(year: dayComps.year, month: dayComps.month, day: dayComps.day, hour: 7, minute: 0)) ?? fecha
+            dur = 15 * 60
+        } else {
+            let hComps = cal.dateComponents([.hour, .minute], from: horaInicioDate)
+            ini = cal.date(from: DateComponents(year: dayComps.year, month: dayComps.month, day: dayComps.day, hour: hComps.hour, minute: hComps.minute)) ?? fecha
+            dur = max(15, Int(round(horaFinDate.timeIntervalSince(horaInicioDate) / 60.0)))
+        }
+        return (ini, ini.addingTimeInterval(TimeInterval(dur * 60)))
+    }
+
+    private var citasSolapadasConBloqueo: [Cita] {
+        let rango = rangoBloqueoCalculado
+        return citas.filter { c in
+            c.estado != .cancelada &&
+            cal.isDate(c.fecha, inSameDayAs: fecha) &&
+            c.fecha < rango.fin &&
+            SincroniaReglasSesion.fechaFin(c) > rango.inicio
+        }
+        .sorted { $0.fecha < $1.fecha }
+    }
 
     private var duracionCalculada: Int {
         if todoElDia { return 16 * 60 }
@@ -1042,11 +1280,9 @@ struct FormularioBloqueoAgendaView: View {
         return max(15, diff)
     }
 
-    private var textoResumenRango: String {
-        if todoElDia {
-            return "Todo el día (\(SincroniaFormato.fechaLarga(fecha, capitalizarInicio: false)))"
-        }
-        return "De \(SincroniaFormato.hora(horaInicioDate)) a \(SincroniaFormato.hora(horaFinDate)) (\(duracionCalculada) min)"
+    private var textoResumenRango: String? {
+        if todoElDia { return nil }
+        return SincroniaFormato.duracionBloqueo(duracionCalculada)
     }
 
     var body: some View {
@@ -1067,9 +1303,11 @@ struct FormularioBloqueoAgendaView: View {
                         DatePicker("Hasta", selection: $horaFinDate, in: horaInicioDate.addingTimeInterval(15 * 60)..., displayedComponents: .hourAndMinute)
                     }
 
-                    Text(textoResumenRango)
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(TemaSalud.indigo)
+                    if let resumenDur = textoResumenRango {
+                        Text(resumenDur)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(TemaSalud.indigo)
+                    }
                 }
 
                 Section("Motivo") {
@@ -1078,18 +1316,38 @@ struct FormularioBloqueoAgendaView: View {
                         .lineLimit(2...4)
                 }
 
+                if !citasSolapadasConBloqueo.isEmpty {
+                    Section("Sesiones existentes en ese horario") {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Label(
+                                "\(SincroniaFormato.plural(citasSolapadasConBloqueo.count, "sesión ya agendada", "sesiones ya agendadas")) en este tramo",
+                                systemImage: "exclamationmark.triangle.fill"
+                            )
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(TemaSalud.advertencia)
+                            ForEach(citasSolapadasConBloqueo) { c in
+                                Text("• \(c.nombrePaciente) · \(SincroniaFormato.rangoHorario(c.fecha, duracionMinutos: c.duracion))")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Text("Guardar el bloqueo evitará nuevas reservas automáticas en ese tramo sin cancelar tus sesiones actuales.")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+
                 Section {
                     Button {
                         guardar()
                     } label: {
-                        HStack {
-                            Spacer()
-                            Text(bloqueoExistente == nil ? "Guardar bloqueo" : "Guardar cambios")
-                                .font(.headline)
-                            Spacer()
-                        }
+                        Text(bloqueoExistente == nil ? "Guardar bloqueo" : "Guardar cambios")
                     }
+                    .buttonStyle(SincroniaPrimaryButtonStyle())
                     .disabled(guardando || motivo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                    .listRowBackground(Color.clear)
                 }
 
                 if bloqueoExistente != nil {
@@ -1125,7 +1383,7 @@ struct FormularioBloqueoAgendaView: View {
     private func cargarEstadoInicial() {
         if let b = bloqueoExistente {
             fecha = b.fechaInicio
-            motivo = b.motivo
+            motivo = b.motivo == "Horario reservado" ? "Horario bloqueado" : b.motivo
             nota = b.nota
             todoElDia = b.duracionMinutos >= 14 * 60
             horaInicioDate = b.fechaInicio
@@ -1185,6 +1443,8 @@ struct FormularioCitaView: View {
     var fechaInicial: Date = Date()
     var horaInicial: String? = nil
     var pacientePreseleccionadoID: UUID? = nil
+    var sugerirProximoDisponible: Bool = false
+    var alFinalizarGuardado: (() -> Void)? = nil
 
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
@@ -1200,12 +1460,17 @@ struct FormularioCitaView: View {
     @State private var linkReunion: String = ""
     @State private var repetirSemanas: Int = 1 // 1 = no repetir
 
-    // Controles secundarios desplegables (§6)
-    @State private var mostrarOpcionesAdicionales = false
+    // Controles secundarios separados (§3.3)
+    @State private var mostrarRepetirSesion = false
+    @State private var modalidadEditadaManual = false
+    @State private var duracionEditadaManual = false
     @State private var mostrarSelectorPaciente = false
     @State private var mostrarNuevoPaciente = false
     @State private var guardando = false
     @State private var yaInicializado = false
+    @State private var avisoSinHorarioSugerido = false
+    @State private var fechaSugeridaAplicada = false
+    @State private var fechaSugeridaOriginal: Date? = nil
     @State private var alertaTope: TopeHorarioAgenda? = nil
     @State private var errorFormulario = ""
     @State private var mostrarError = false
@@ -1235,8 +1500,7 @@ struct FormularioCitaView: View {
                                 Button("Cambiar") {
                                     mostrarSelectorPaciente = true
                                 }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
+                                .buttonStyle(SincroniaInlineChipButtonStyle())
                             }
                         }
                     } else {
@@ -1253,26 +1517,30 @@ struct FormularioCitaView: View {
                             }
                         }
                     }
-
-                    if pacientePreseleccionadoID == nil {
-                        Button {
-                            mostrarNuevoPaciente = true
-                        } label: {
-                            Label("Crear paciente nuevo", systemImage: "person.badge.plus")
-                                .font(.subheadline)
-                        }
-                    }
                 }
 
                 Section("Fecha, hora y modalidad") {
-                    DatePicker("Fecha y hora", selection: $fechaHora, displayedComponents: [.date, .hourAndMinute])
-
-                    Picker("Duración", selection: $duracion) {
-                        ForEach(1...90, id: \.self) { minutos in
-                            Text("\(minutos) min").tag(minutos)
-                        }
+                    if avisoSinHorarioSugerido {
+                        Text("No hay horarios libres próximos en tu disponibilidad; elige fecha y hora manualmente.")
+                            .font(.caption)
+                            .foregroundStyle(TemaSalud.advertencia)
+                    } else if fechaSugeridaAplicada {
+                        Text("Próximo horario disponible")
+                            .font(.caption)
+                            .foregroundStyle(TemaSalud.primario)
                     }
-                    .pickerStyle(.menu)
+
+                    DatePicker("Fecha y hora", selection: $fechaHora, displayedComponents: [.date, .hourAndMinute])
+                        .onChange(of: fechaHora) { _, nuevo in
+                            if yaInicializado, let sug = fechaSugeridaOriginal, abs(nuevo.timeIntervalSince(sug)) >= 1 {
+                                fechaSugeridaAplicada = false
+                            }
+                        }
+
+                    SincroniaSelectorDuracionView(duracion: $duracion) {
+                        duracionEditadaManual = true
+                    }
+                    .padding(.vertical, 2)
 
                     Picker("Modalidad", selection: $modalidad) {
                         ForEach(ModalidadAtencion.allCases) { m in
@@ -1280,24 +1548,29 @@ struct FormularioCitaView: View {
                         }
                     }
                     .pickerStyle(.segmented)
+                    .onChange(of: modalidad) { _, _ in
+                        modalidadEditadaManual = true
+                    }
                 }
 
                 Section {
-                    DisclosureGroup("Repetición y enlace", isExpanded: $mostrarOpcionesAdicionales) {
-                        Picker("Repetir semanalmente", selection: $repetirSemanas) {
+                    DisclosureGroup("Repetir sesión", isExpanded: $mostrarRepetirSesion) {
+                        Picker("Frecuencia semanal", selection: $repetirSemanas) {
                             Text("Solo esta sesión").tag(1)
                             ForEach(2...24, id: \.self) { semanas in
                                 Text("\(semanas) semanas").tag(semanas)
                             }
                         }
                         .pickerStyle(.menu)
+                    }
+                }
 
-                        if modalidad == .online {
-                            TextField("Enlace de videollamada (opcional)", text: $linkReunion)
-                                .keyboardType(.URL)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                        }
+                if modalidad == .online {
+                    Section("Enlace de videollamada") {
+                        TextField("https://... (opcional)", text: $linkReunion)
+                            .keyboardType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
                     }
                 }
 
@@ -1305,19 +1578,19 @@ struct FormularioCitaView: View {
                     Button {
                         intentarGuardar(forzarSobrecupo: false)
                     } label: {
-                        HStack {
-                            Spacer()
+                        HStack(spacing: 8) {
                             if guardando {
-                                ProgressView().padding(.trailing, 6)
+                                ProgressView().tint(.white)
                                 Text("Agendando...")
                             } else {
                                 Text(repetirSemanas > 1 ? "Agendar \(repetirSemanas) sesiones" : "Agendar sesión")
                             }
-                            Spacer()
                         }
-                        .font(.headline)
                     }
+                    .buttonStyle(SincroniaPrimaryButtonStyle())
                     .disabled(pacienteSeleccionado == nil || guardando)
+                    .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                    .listRowBackground(Color.clear)
                 }
             }
             .navigationTitle("Nueva sesión")
@@ -1330,18 +1603,34 @@ struct FormularioCitaView: View {
             }
             .onAppear { configurarValoresIniciales() }
             .sheet(isPresented: $mostrarSelectorPaciente) {
-                SelectorPacienteAgendaSheet(pacientes: pacientes, seleccionadoID: $pacienteID)
+                SelectorPacienteAgendaSheet(
+                    pacientes: pacientes,
+                    seleccionadoID: $pacienteID,
+                    alSolicitarNuevoPaciente: {
+                        mostrarSelectorPaciente = false
+                        SincroniaNavegacionRouter.ejecutarTrasCerrarModal {
+                            mostrarNuevoPaciente = true
+                        }
+                    }
+                )
             }
             .sheet(isPresented: $mostrarNuevoPaciente) {
                 FormularioPacienteView(alGuardar: { nuevo in
-                    // Preserva fechaHora y duracion elegidas por el profesional (§6)
+                    // Preserva fechaHora, duracion y modalidad si ya fueron escogidas (§4.2)
                     pacienteID = nuevo.id
-                    modalidad = nuevo.modalidad
+                    if !modalidadEditadaManual {
+                        modalidad = nuevo.modalidad
+                    }
                 })
             }
             .onChange(of: pacienteID) { _, nuevoID in
                 if let pid = nuevoID, let pac = pacientes.first(where: { $0.id == pid }) {
-                    modalidad = pac.modalidad
+                    if !modalidadEditadaManual {
+                        modalidad = pac.modalidad
+                    }
+                    if !duracionEditadaManual {
+                        duracion = duracionHabitualInicial(paraPacienteID: pid)
+                    }
                     if linkReunion.isEmpty {
                         linkReunion = PerfilStorage.linkReunionVirtual
                     }
@@ -1371,22 +1660,59 @@ struct FormularioCitaView: View {
         }
     }
 
+    private func duracionHabitualInicial(paraPacienteID pid: UUID?) -> Int {
+        if let pid,
+           let ultima = citas
+            .filter({ $0.pacienteID == pid && $0.estado != .cancelada && (1...90).contains($0.duracion) })
+            .sorted(by: { $0.fecha > $1.fecha })
+            .first {
+            return ultima.duracion
+        }
+        if let configConsulta = SincroniaBookingCache.shared.settings?.services.first?.duracion,
+           (1...90).contains(configConsulta) {
+            return configConsulta
+        }
+        return 50
+    }
+
     private func configurarValoresIniciales() {
         guard !yaInicializado else { return }
         yaInicializado = true
-        let dayComps = cal.dateComponents([.year, .month, .day], from: fechaInicial)
-        let hour: Int
-        let minute: Int
-        if let hStr = horaInicial {
-            let partes = hStr.split(separator: ":")
-            hour = Int(partes.first ?? "10") ?? 10
-            minute = Int(partes.last ?? "0") ?? 0
-        } else {
-            let nowComps = cal.dateComponents([.hour], from: Date())
-            hour = min(20, max(9, (nowComps.hour ?? 9) + 1))
-            minute = 0
+        if !duracionEditadaManual {
+            duracion = duracionHabitualInicial(paraPacienteID: pacientePreseleccionadoID)
         }
-        fechaHora = cal.date(from: DateComponents(year: dayComps.year, month: dayComps.month, day: dayComps.day, hour: hour, minute: minute)) ?? fechaInicial
+        if sugerirProximoDisponible {
+            if let slot = SincroniaAgendaDominio.proximoHorarioDisponible(
+                schedule: SincroniaBookingCache.shared.weeklyScheduleParaAnalitica ?? [:],
+                duracionMin: duracion,
+                citas: citas,
+                bloqueos: bloqueos,
+                externos: SincroniaCalendarManager.shared.externalBusyEvents,
+                ahora: Date(),
+                calendario: cal
+            ) {
+                fechaHora = slot
+                fechaSugeridaOriginal = slot
+                fechaSugeridaAplicada = true
+                avisoSinHorarioSugerido = false
+            } else {
+                avisoSinHorarioSugerido = true
+            }
+        } else {
+            let dayComps = cal.dateComponents([.year, .month, .day], from: fechaInicial)
+            let hour: Int
+            let minute: Int
+            if let hStr = horaInicial {
+                let partes = hStr.split(separator: ":")
+                hour = Int(partes.first ?? "10") ?? 10
+                minute = Int(partes.last ?? "0") ?? 0
+            } else {
+                let nowComps = cal.dateComponents([.hour], from: Date())
+                hour = min(20, max(9, (nowComps.hour ?? 9) + 1))
+                minute = 0
+            }
+            fechaHora = cal.date(from: DateComponents(year: dayComps.year, month: dayComps.month, day: dayComps.day, hour: hour, minute: minute)) ?? fechaInicial
+        }
 
         if let pid = pacientePreseleccionadoID {
             pacienteID = pid
@@ -1417,6 +1743,7 @@ struct FormularioCitaView: View {
 
         guardando = true
         let linkFinal = modalidad == .online ? linkReunion.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+        var insertadas: [Cita] = []
 
         for idx in 0..<max(1, repetirSemanas) {
             let fechaSesion = cal.date(byAdding: .weekOfYear, value: idx, to: fechaHora)
@@ -1432,19 +1759,59 @@ struct FormularioCitaView: View {
                 linkReunion: linkFinal
             )
             context.insert(nueva)
-            GestorNotificaciones.programar(cita: nueva)
+            insertadas.append(nueva)
         }
 
-        try? context.save()
-        SincroniaCloudManager.shared.programarSincronizacionPorCambios(context: context)
-        GestorNotificaciones.reprogramarRecordatorioInactividad(context: context)
-        dismiss()
+        do {
+            try context.save()
+            for nueva in insertadas {
+                GestorNotificaciones.programar(cita: nueva)
+            }
+            SincroniaCloudManager.shared.programarSincronizacionPorCambios(context: context)
+            GestorNotificaciones.reprogramarRecordatorioInactividad(context: context)
+            let correoDestino = pac.correoContacto.trimmingCharacters(in: .whitespacesAndNewlines)
+            if correoDestino.contains("@"), correoDestino.contains(".") {
+                var cuerpo = PlantillasMensajesStorage.generarConfirmacionCita(
+                    paciente: pac,
+                    fecha: fechaHora,
+                    modalidad: modalidad,
+                    linkVirtual: linkFinal
+                )
+                if insertadas.count > 1 {
+                    let listaFechas = insertadas.map { c in
+                        "• \(SincroniaFormato.fechaCompacta(c.fecha)) · \(SincroniaFormato.hora(c.fecha))"
+                    }.joined(separator: "\n")
+                    cuerpo += "\n\nSesiones programadas:\n\(listaFechas)"
+                }
+                let nombreProf = PerfilStorage.nombre.trimmingCharacters(in: .whitespacesAndNewlines)
+                let asunto = nombreProf.isEmpty
+                    ? "Confirmación de sesión · \(SincroniaFormato.fechaCompacta(fechaHora))"
+                    : "Confirmación de sesión con \(nombreProf) · \(SincroniaFormato.fechaCompacta(fechaHora))"
+                Task {
+                    await SincroniaCloudManager.shared.enviarCorreoNotificacion(
+                        a: correoDestino,
+                        asunto: asunto,
+                        mensaje: cuerpo
+                    )
+                }
+            }
+            alFinalizarGuardado?()
+            dismiss()
+        } catch {
+            for nueva in insertadas {
+                context.delete(nueva)
+            }
+            guardando = false
+            errorFormulario = "No pudimos guardar la sesión. Inténtalo nuevamente."
+            mostrarError = true
+        }
     }
 }
 
 private struct SelectorPacienteAgendaSheet: View {
     let pacientes: [Paciente]
     @Binding var seleccionadoID: UUID?
+    var alSolicitarNuevoPaciente: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var busqueda = ""
 
@@ -1455,6 +1822,18 @@ private struct SelectorPacienteAgendaSheet: View {
     var body: some View {
         NavigationStack {
             List {
+                if let alSolicitarNuevoPaciente {
+                    Section {
+                        Button {
+                            alSolicitarNuevoPaciente()
+                        } label: {
+                            Label("Crear paciente nuevo", systemImage: "person.badge.plus")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(TemaSalud.primario)
+                        }
+                    }
+                }
+
                 if filtrados.isEmpty {
                     ContentUnavailableView(
                         "Sin pacientes",
@@ -1509,6 +1888,7 @@ struct DetalleCitaView: View {
 
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ObservedObject private var router = SincroniaNavegacionRouter.shared
 
     @Query private var pacientes: [Paciente]
@@ -1521,18 +1901,33 @@ struct DetalleCitaView: View {
     @State private var pagoParaRevisionBoleta: Pago? = nil
     @State private var pagoParaDetalle: Pago? = nil
     @State private var pacienteParaCompletar: Paciente? = nil
+    @State private var focoPacienteCompletar: CampoFocoFormularioPaciente? = nil
+    @State private var pacienteParaVer: Paciente? = nil
+    @State private var mostrarPerfilSIISheet = false
+    @State private var mostrarNuevaCitaParaPaciente = false
+    @State private var pagoPendienteReabrirRevision: Pago? = nil
     @State private var visorBoletaItem: VisorBoletaModalItem? = nil
+    @State private var compartirPDFItem: ShareFileItem? = nil
     @State private var contextoCobroPreview: ContextoEnvioCobro? = nil
     @State private var mostrarPreviewRecordatorio = false
     @State private var textoRecordatorio = ""
     @State private var ultimoCambioDeshacer: SnapshotCambioCita? = nil
     @State private var mostrarOpcionesInasistencia = false
+    @State private var confirmarCambioConPagos: (estado: EstadoCita, cobrar: Bool, mensaje: String)? = nil
+    @State private var errorGuardadoDetalle: String? = nil
     @State private var confirmarEliminar = false
     @State private var mostrarPaywall = false
     @State private var yaCargadoDetalle = false
+    @State private var relojAhora: Date = Date()
     @State private var duracionEditable: Int = 50
     @State private var modalidadEditable: ModalidadAtencion = .presencial
     @State private var linkEditable = ""
+    @State private var mostrarCorregirAsistencia = false
+    @State private var mostrarMasOpciones = false
+    @State private var mostrarOtrasOpciones = false
+    @State private var bannerReagendada: (mensaje: String, nuevaFecha: Date)? = nil
+
+    @Environment(\.scenePhase) private var scenePhase
 
     private var pacienteAsociado: Paciente? {
         pacientes.first(where: { $0.id == cita.pacienteID })
@@ -1549,13 +1944,37 @@ struct DetalleCitaView: View {
             paciente: pacienteAsociado,
             configSII: ConfiguracionSIIEvaluacion.actualDesdePerfil(),
             modoDemo: false,
-            ahora: Date()
+            ahora: relojAhora
         )
     }
 
     var body: some View {
         NavigationStack {
             List {
+                if let reag = bannerReagendada {
+                    Section {
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(spacing: 8) {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundStyle(TemaSalud.exito)
+                                Text(reag.mensaje)
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(.primary)
+                            }
+                            Button("Ver en Agenda") {
+                                let fechaDestino = reag.nuevaFecha
+                                dismiss()
+                                SincroniaNavegacionRouter.ejecutarTrasCerrarModal {
+                                    router.irAAgenda(fecha: fechaDestino)
+                                }
+                            }
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(TemaSalud.primario)
+                        }
+                        .padding(.vertical, 4)
+                    }
+                }
+
                 if let snap = ultimoCambioDeshacer {
                     Section {
                         HStack {
@@ -1583,14 +2002,72 @@ struct DetalleCitaView: View {
                     }
                 }
 
-                // Cabecera clara + 1 solo badge
+                if let err = errorGuardadoDetalle {
+                    Section {
+                        Label(err, systemImage: "exclamationmark.triangle.fill")
+                            .font(.caption)
+                            .foregroundStyle(TemaSalud.alerta)
+                    }
+                }
+
+                // Cabecera clara + 1 solo badge con icono
                 Section {
                     VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Text(pacienteAsociado?.nombre ?? cita.nombrePaciente)
-                                .font(.title3.bold())
-                            Spacer()
-                            SincroniaPillBadge(texto: estadoOp.tituloBadge, color: estadoOp.color)
+                        let nombreHeader: some View = Group {
+                            if let pac = pacienteAsociado {
+                                Button {
+                                    pacienteParaVer = pac
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Text(pac.nombre)
+                                            .font(.title3.bold())
+                                            .foregroundStyle(.primary)
+                                            .multilineTextAlignment(.leading)
+                                        if !pac.esActivo {
+                                            SincroniaPillBadge(texto: "Inactiva", color: .secondary)
+                                                .fixedSize()
+                                        }
+                                        Image(systemName: "chevron.right")
+                                            .font(.caption2.weight(.semibold))
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                            } else {
+                                Text(cita.nombrePaciente)
+                                    .font(.title3.bold())
+                            }
+                        }
+
+                        let badgesHeader: some View = Group {
+                            if case .pagoAnticipado = estadoOp {
+                                HStack(spacing: 6) {
+                                    SincroniaPillBadge(texto: "Agendada", icono: "calendar", color: TemaSalud.primario)
+                                        .lineLimit(1)
+                                        .fixedSize()
+                                    SincroniaPillBadge(texto: "Anticipo", icono: "creditcard.fill", color: TemaSalud.indigo)
+                                        .lineLimit(1)
+                                        .fixedSize()
+                                }
+                            } else {
+                                SincroniaPillBadge(texto: estadoOp.tituloBadge, icono: estadoOp.icono, color: estadoOp.color)
+                                    .lineLimit(1)
+                                    .fixedSize()
+                            }
+                        }
+
+                        ViewThatFits(in: .horizontal) {
+                            HStack(alignment: .top, spacing: 8) {
+                                nombreHeader
+                                    .fixedSize(horizontal: true, vertical: false)
+                                Spacer(minLength: 6)
+                                badgesHeader
+                            }
+
+                            VStack(alignment: .leading, spacing: 6) {
+                                nombreHeader
+                                badgesHeader
+                            }
                         }
                         Text("\(SincroniaFormato.fechaLarga(cita.fecha, capitalizarInicio: true)) · \(SincroniaFormato.rangoHorario(cita.fecha, duracionMinutos: cita.duracion))")
                             .font(.subheadline)
@@ -1598,6 +2075,11 @@ struct DetalleCitaView: View {
                         Text(cita.modalidad.rawValue)
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                        if pacienteAsociado == nil {
+                            Text("Esta ficha ya no figura en tu directorio; se conserva el detalle histórico de la sesión.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                     .padding(.vertical, 4)
                 }
@@ -1605,126 +2087,112 @@ struct DetalleCitaView: View {
                 // Acción principal según estado real (§3 y §6)
                 seccionAccionPrioritaria
 
-                // Estado y asistencia
-                Section("Estado de la sesión") {
-                    HStack(spacing: 8) {
-                        botonEstadoCompacto("Realizada", estado: .realizada, color: TemaSalud.exito)
-                        Button {
-                            mostrarOpcionesInasistencia = true
-                        } label: {
-                            Text("No asistió")
-                                .font(.caption.weight(.semibold))
-                                .frame(maxWidth: .infinity, minHeight: 36)
-                        }
-                        .buttonStyle(.bordered)
-                        .tint(cita.estado == .inasistencia ? TemaSalud.advertencia : .secondary)
-
-                        botonEstadoCompacto("Cancelada", estado: .cancelada, color: .secondary)
-                    }
-                }
-
-                // Acciones de agenda
-                Section("Agenda y comunicación") {
-                    Button {
-                        mostrarReagendar = true
-                    } label: {
-                        Label("Reagendar sesión", systemImage: "calendar.badge.clock")
-                    }
-
-                    Button {
-                        mostrarRepetirSemanal = true
-                    } label: {
-                        Label("Repetir semanalmente", systemImage: "repeat")
-                    }
-
-                    Button {
-                        prepararRecordatorio()
-                    } label: {
-                        Label("Enviar recordatorio por WhatsApp", systemImage: "message")
-                    }
-
-                    if cita.modalidad == .online, !cita.linkReunion.isEmpty {
-                        Button {
-                            UIPasteboard.general.string = cita.linkReunion
-                        } label: {
-                            Label("Copiar link de reunión", systemImage: "link")
+                if esSesionFuturaEditable {
+                    Section {
+                        DisclosureGroup("Editar sesión", isExpanded: $mostrarMasOpciones) {
+                            controlesEditarSesion(incluirRepetirSemanal: true)
                         }
                     }
-                }
 
-                // Detalles editables de la sesión
-                Section("Detalles de la sesión") {
-                    Picker("Duración", selection: $duracionEditable) {
-                        ForEach(1...90, id: \.self) { minutos in
-                            Text("\(minutos) min").tag(minutos)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                    .onChange(of: duracionEditable) { _, nueva in
-                        guard yaCargadoDetalle, cita.duracion != nueva else { return }
-                        cita.duracion = nueva
-                        GestorNotificaciones.cancelar(citaID: cita.id)
-                        if cita.estado == .agendada {
-                            GestorNotificaciones.programar(cita: cita)
-                        }
-                        try? context.save()
-                        SincroniaCloudManager.shared.programarSincronizacionPorCambios(context: context)
+                    if !pagosCita.isEmpty {
+                        seccionPagosAsociados
                     }
 
-                    Picker("Modalidad", selection: $modalidadEditable) {
-                        ForEach(ModalidadAtencion.allCases) { m in
-                            Text(m.rawValue).tag(m)
-                        }
-                    }
-                    .onChange(of: modalidadEditable) { _, nueva in
-                        guard yaCargadoDetalle, cita.modalidad != nueva else { return }
-                        cita.modalidad = nueva
-                        try? context.save()
-                        SincroniaCloudManager.shared.programarSincronizacionPorCambios(context: context)
-                    }
-
-                    if cita.modalidad == .online {
-                        TextField("Link de videollamada", text: $linkEditable)
-                            .keyboardType(.URL)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .onChange(of: linkEditable) { _, nuevo in
-                                guard yaCargadoDetalle, cita.linkReunion != nuevo else { return }
-                                cita.linkReunion = nuevo
-                                try? context.save()
-                                SincroniaCloudManager.shared.programarSincronizacionPorCambios(context: context)
+                    Section {
+                        DisclosureGroup("Otras opciones", isExpanded: $mostrarOtrasOpciones) {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("Cambiar estado")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                                controlesCambioEstadoDetalle
                             }
-                    }
-                }
+                            .padding(.vertical, 2)
 
-                // Pago vinculado si existe
-                if let pago = pagosCita.first {
-                    Section("Pago asociado") {
-                        Button {
-                            pagoParaDetalle = pago
-                        } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(SincroniaFormato.pesos(pago.monto))
-                                        .font(.headline.monospacedDigit())
-                                        .foregroundStyle(.primary)
-                                    Text("\(pago.medio) · \(SincroniaFormato.fechaCompacta(pago.fecha))")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
+                            if pagosCita.isEmpty {
+                                Button("Eliminar sesión", role: .destructive) {
+                                    confirmarEliminar = true
                                 }
-                                Spacer()
-                                Image(systemName: "chevron.right")
+                            } else {
+                                Text("Esta sesión tiene pagos o boletas asociados; para conservar la trazabilidad no se puede eliminar.")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
+                                    .padding(.vertical, 2)
                             }
                         }
-                        .buttonStyle(.plain)
                     }
-                }
+                } else {
+                    // Corregir asistencia / estado solo cuando ya fue confirmada
+                    if !requiereConfirmarAsistenciaAhora {
+                        Section {
+                            DisclosureGroup("Cambiar estado o asistencia", isExpanded: $mostrarCorregirAsistencia) {
+                                controlesCambioEstadoDetalle
+                            }
+                        }
+                    }
 
-                Section {
-                    Button("Eliminar sesión", role: .destructive) {
-                        confirmarEliminar = true
+                    // Acciones de agenda
+                    Section("Agenda y comunicación") {
+                        Button {
+                            mostrarReagendar = true
+                        } label: {
+                            Label("Reagendar sesión", systemImage: "calendar.badge.clock")
+                        }
+
+                        Button {
+                            mostrarRepetirSemanal = true
+                        } label: {
+                            Label("Repetir semanalmente", systemImage: "repeat")
+                        }
+
+                        if SincroniaReglasSesion.esAgendadaVigente(cita, ahora: relojAhora) {
+                            Button {
+                                prepararRecordatorio()
+                            } label: {
+                                Label("Enviar recordatorio por WhatsApp", systemImage: "message")
+                            }
+                        }
+
+                        if cita.modalidad == .online, !cita.linkReunion.isEmpty {
+                            Button {
+                                UIPasteboard.general.string = cita.linkReunion
+                            } label: {
+                                Label("Copiar link de reunión", systemImage: "link")
+                            }
+                        }
+                    }
+
+                    // Detalles editables bajo "Más opciones" para mantener la lectura enfocada
+                    Section {
+                        DisclosureGroup("Más opciones", isExpanded: $mostrarMasOpciones) {
+                            controlesEditarSesion(incluirRepetirSemanal: false)
+                        }
+                    }
+
+                    // Pagos vinculados si existen (soporta abonos múltiples)
+                    if !pagosCita.isEmpty {
+                        seccionPagosAsociados
+                    }
+
+                    Section {
+                        if pagosCita.isEmpty {
+                            Button("Eliminar sesión", role: .destructive) {
+                                confirmarEliminar = true
+                            }
+                        } else {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("Esta sesión tiene pagos o boletas asociados; para conservar la trazabilidad no se puede eliminar.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                if cita.estado != .cancelada {
+                                    Button("Cancelar sesión") {
+                                        solicitarCambioEstado(a: .cancelada, cobrarInasistencia: false)
+                                    }
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(TemaSalud.advertencia)
+                                }
+                            }
+                            .padding(.vertical, 2)
+                        }
                     }
                 }
             }
@@ -1736,33 +2204,79 @@ struct DetalleCitaView: View {
                 }
             }
             .onAppear {
+                relojAhora = Date()
                 duracionEditable = min(90, max(1, cita.duracion))
                 modalidadEditable = cita.modalidad
                 linkEditable = cita.linkReunion
                 yaCargadoDetalle = true
             }
+            .onChange(of: scenePhase) { _, fase in
+                if fase == .active {
+                    relojAhora = Date()
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+                relojAhora = Date()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+                relojAhora = Date()
+            }
             .confirmationDialog("Asistencia: No asistió", isPresented: $mostrarOpcionesInasistencia, titleVisibility: .visible) {
                 Button("No asistió · Sin cobro") {
-                    cambiarEstado(a: .inasistencia, cobrarInasistencia: false)
+                    solicitarCambioEstado(a: .inasistencia, cobrarInasistencia: false)
                 }
                 Button("No asistió · Con cobro acordado") {
-                    cambiarEstado(a: .inasistencia, cobrarInasistencia: true)
+                    solicitarCambioEstado(a: .inasistencia, cobrarInasistencia: true)
                 }
                 Button("Cancelar", role: .cancel) {}
             }
+            .confirmationDialog(
+                "Cambio con pagos o boleta asociados",
+                isPresented: Binding(
+                    get: { confirmarCambioConPagos != nil },
+                    set: { if !$0 { confirmarCambioConPagos = nil } }
+                ),
+                titleVisibility: .visible
+            ) {
+                if let cambio = confirmarCambioConPagos {
+                    Button("Confirmar cambio de asistencia") {
+                        cambiarEstado(a: cambio.estado, cobrarInasistencia: cambio.cobrar)
+                        confirmarCambioConPagos = nil
+                    }
+                }
+                Button("Mantener estado actual", role: .cancel) {
+                    confirmarCambioConPagos = nil
+                }
+            } message: {
+                Text(confirmarCambioConPagos?.mensaje ?? "")
+            }
             .confirmationDialog("¿Eliminar esta sesión?", isPresented: $confirmarEliminar, titleVisibility: .visible) {
-                Button("Eliminar", role: .destructive) {
+                Button("Eliminar sesión", role: .destructive) {
                     GestorNotificaciones.cancelar(citaID: cita.id)
                     context.delete(cita)
                     try? context.save()
                     SincroniaCloudManager.shared.programarSincronizacionPorCambios(context: context)
                     dismiss()
                 }
-                Button("Cancelar", role: .cancel) {}
+                Button("Volver", role: .cancel) {}
+            } message: {
+                if pagosCita.contains(where: \.boletaEmitida) {
+                    Text("Esta sesión tiene un pago y boleta emitida asociados. Al eliminar la sesión, el cobro y la boleta permanecerán en Finanzas sin sesión vinculada.")
+                } else if !pagosCita.isEmpty {
+                    let totalPagos = pagosCita.reduce(0) { $0 + $1.monto }
+                    Text("Esta sesión tiene \(SincroniaFormato.pesos(totalPagos)) registrados en pagos. Al eliminar la sesión, esos pagos quedarán en Finanzas sin sesión asociada.")
+                } else {
+                    Text("Se quitará permanentemente de tu agenda.")
+                }
             }
             .sheet(isPresented: $mostrarReagendar) {
-                ReagendarCitaModalView(cita: cita) { _ in
+                ReagendarCitaModalView(cita: cita) { nuevaFecha in
+                    relojAhora = Date()
                     duracionEditable = min(90, max(1, cita.duracion))
+                    bannerReagendada = (
+                        "Sesión reagendada para el \(SincroniaFormato.fechaCompacta(nuevaFecha)) a las \(SincroniaFormato.hora(nuevaFecha))",
+                        nuevaFecha
+                    )
                 }
             }
             .sheet(isPresented: $mostrarRepetirSemanal) {
@@ -1780,18 +2294,60 @@ struct DetalleCitaView: View {
                     cita: cita,
                     alEmitirConExito: { item in visorBoletaItem = item },
                     alRequerirPro: { mostrarPaywall = true },
-                    alEditarPaciente: { pac in pacienteParaCompletar = pac },
+                    alEditarPaciente: { pac in
+                        pagoPendienteReabrirRevision = pago
+                        focoPacienteCompletar = (ConfiguracionSIIEvaluacion.actualDesdePerfil().validarParaPaciente(pac)?.soloFaltaRutReceptor == true) ? .rutReceptor : .nombreReceptor
+                        pacienteParaCompletar = pac
+                    },
                     alCompletarPerfilSII: {
-                        dismiss()
-                        router.irAMiConsulta(.pagosYBoletas)
+                        pagoPendienteReabrirRevision = pago
+                        mostrarPerfilSIISheet = true
                     }
                 )
             }
             .sheet(item: $pagoParaDetalle) { p in
                 DetallePagoView(pago: p)
             }
+            .sheet(item: $pacienteParaVer) { pac in
+                DetallePacienteView(paciente: pac)
+            }
             .sheet(item: $pacienteParaCompletar) { pac in
-                FormularioPacienteView(pacienteAEditar: pac)
+                FormularioPacienteView(
+                    pacienteAEditar: pac,
+                    focoInicial: focoPacienteCompletar,
+                    alGuardar: { _ in
+                    if let pendiente = pagoPendienteReabrirRevision {
+                        pagoPendienteReabrirRevision = nil
+                        SincroniaNavegacionRouter.ejecutarTrasCerrarModal {
+                            pagoParaRevisionBoleta = pendiente
+                        }
+                    }
+                    }
+                )
+            }
+            .sheet(isPresented: $mostrarPerfilSIISheet) {
+                NavigationStack {
+                    MiPagosYBoletasSubvistaView()
+                        .toolbar {
+                            ToolbarItem(placement: .topBarTrailing) {
+                                Button("Listo") {
+                                    mostrarPerfilSIISheet = false
+                                    if let pendiente = pagoPendienteReabrirRevision {
+                                        pagoPendienteReabrirRevision = nil
+                                        SincroniaNavegacionRouter.ejecutarTrasCerrarModal {
+                                            pagoParaRevisionBoleta = pendiente
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                }
+            }
+            .sheet(isPresented: $mostrarNuevaCitaParaPaciente) {
+                FormularioCitaView(pacientePreseleccionadoID: cita.pacienteID)
+            }
+            .sheet(item: $compartirPDFItem) { item in
+                ShareSheetModal(items: [item.url])
             }
             .sheet(item: $visorBoletaItem) { item in
                 VisorBoletaSIIView(
@@ -1844,22 +2400,321 @@ struct DetalleCitaView: View {
         }
     }
 
+    private var esSesionFuturaEditable: Bool {
+        !requiereConfirmarAsistenciaAhora && cita.estado == .agendada
+    }
+
+    private var saldoPendienteParaAnticipo: Int {
+        if pagosCita.isEmpty { return max(1, pacienteAsociado?.valorSesion ?? 1) }
+        return SincroniaReglasSesion.saldoCita(cita, pagosCita: pagosCita, paciente: pacienteAsociado).saldoPendiente
+    }
+
+    @ViewBuilder
+    private var controlesCambioEstadoDetalle: some View {
+        let permiteAsistencia = SincroniaReglasSesion.permiteRegistrarAsistencia(cita, ahora: relojAhora)
+        let layoutCorr = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 8))
+        layoutCorr {
+            if permiteAsistencia {
+                botonEstadoCompacto("Realizada", estado: .realizada, color: TemaSalud.exito)
+                Button {
+                    mostrarOpcionesInasistencia = true
+                } label: {
+                    Text("No asistió")
+                        .font(.caption.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(cita.estado == .inasistencia ? TemaSalud.advertencia : Color.secondary.opacity(0.14))
+                .foregroundStyle(cita.estado == .inasistencia ? Color.white : Color.primary)
+            }
+
+            botonEstadoCompacto("Cancelada", estado: .cancelada, color: Color.secondary)
+        }
+        .padding(.vertical, 4)
+
+        if !permiteAsistencia {
+            Text("La asistencia podrá registrarse a partir de la hora de inicio de la sesión.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+
+        if cita.estado != .agendada {
+            Button("Volver a Agendada") {
+                solicitarCambioEstado(a: .agendada, cobrarInasistencia: false)
+            }
+            .font(.caption.weight(.semibold))
+        }
+    }
+
+    @ViewBuilder
+    private func controlesEditarSesion(incluirRepetirSemanal: Bool) -> some View {
+        Picker("Duración", selection: $duracionEditable) {
+            ForEach(1...90, id: \.self) { minutos in
+                Text("\(minutos) min").tag(minutos)
+            }
+        }
+        .pickerStyle(.menu)
+        .onChange(of: duracionEditable) { _, nueva in
+            guard yaCargadoDetalle, cita.duracion != nueva else { return }
+            cita.duracion = nueva
+            GestorNotificaciones.cancelar(citaID: cita.id)
+            if cita.estado == .agendada {
+                GestorNotificaciones.programar(cita: cita)
+            }
+            try? context.save()
+            SincroniaCloudManager.shared.programarSincronizacionPorCambios(context: context)
+        }
+
+        Picker("Modalidad", selection: $modalidadEditable) {
+            ForEach(ModalidadAtencion.allCases) { m in
+                Text(m.rawValue).tag(m)
+            }
+        }
+        .onChange(of: modalidadEditable) { _, nueva in
+            guard yaCargadoDetalle, cita.modalidad != nueva else { return }
+            cita.modalidad = nueva
+            try? context.save()
+            SincroniaCloudManager.shared.programarSincronizacionPorCambios(context: context)
+        }
+
+        if cita.modalidad == .online {
+            TextField("Link de videollamada", text: $linkEditable)
+                .keyboardType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .onChange(of: linkEditable) { _, nuevo in
+                    guard yaCargadoDetalle, cita.linkReunion != nuevo else { return }
+                    cita.linkReunion = nuevo
+                    try? context.save()
+                    SincroniaCloudManager.shared.programarSincronizacionPorCambios(context: context)
+                }
+
+            if incluirRepetirSemanal, !cita.linkReunion.isEmpty {
+                Button {
+                    UIPasteboard.general.string = cita.linkReunion
+                } label: {
+                    Label("Copiar link de reunión", systemImage: "link")
+                }
+            }
+        }
+
+        if incluirRepetirSemanal {
+            Button {
+                mostrarRepetirSemanal = true
+            } label: {
+                Label("Repetir semanalmente", systemImage: "repeat")
+            }
+        }
+    }
+
+    private var seccionPagosAsociados: some View {
+        Section(pagosCita.count > 1 ? "Pagos asociados (\(pagosCita.count))" : "Pago asociado") {
+            ForEach(pagosCita) { pago in
+                Button {
+                    pagoParaDetalle = pago
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(SincroniaFormato.pesos(pago.monto))
+                                .font(.headline.monospacedDigit())
+                                .foregroundStyle(.primary)
+                            Text("\(pago.medio) · \(SincroniaFormato.fechaCompacta(pago.fecha))")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        if let folio = pago.folioBoleta, pago.boletaEmitida {
+                            SincroniaPillBadge(texto: "Boleta N° \(folio)", color: TemaSalud.exito)
+                        }
+                        Image(systemName: "chevron.right")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private var requiereConfirmarAsistenciaAhora: Bool {
+        switch estadoOp {
+        case .enCurso, .asistenciaPorConfirmar, .pagadaAsistenciaPorConfirmar:
+            return true
+        default:
+            return false
+        }
+    }
+
     @ViewBuilder
     private var seccionAccionPrioritaria: some View {
         switch estadoOp {
         case .enCurso, .asistenciaPorConfirmar, .pagadaAsistenciaPorConfirmar:
-            Section("Siguiente paso: confirmar asistencia") {
+            let totalPagado = pagosCita.reduce(0) { $0 + $1.monto }
+            let arancel = max(0, pacienteAsociado?.valorSesion ?? 35000)
+            let esAbono = totalPagado > 0 && arancel > 0 && totalPagado < arancel
+            let asistenciaLayout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(spacing: 8))
+                : AnyLayout(HStackLayout(spacing: 8))
+
+            Section("¿Se realizó la sesión?") {
+                if totalPagado > 0 {
+                    HStack(spacing: 8) {
+                        Image(systemName: "creditcard.fill")
+                            .foregroundStyle(TemaSalud.primario)
+                        Text(esAbono ? "Abono registrado (\(SincroniaFormato.pesos(totalPagado)))" : "Pagada por anticipado (\(SincroniaFormato.pesos(totalPagado)))")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(TemaSalud.primario)
+                    }
+                }
+                asistenciaLayout {
+                    Button {
+                        cambiarEstado(a: .realizada, cobrarInasistencia: false)
+                    } label: {
+                        Text("Se realizó")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Color.secondary.opacity(0.14))
+                    .foregroundStyle(Color.primary)
+
+                    Button {
+                        mostrarOpcionesInasistencia = true
+                    } label: {
+                        Text("No asistió")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Color.secondary.opacity(0.14))
+                    .foregroundStyle(Color.primary)
+
+                    Button {
+                        solicitarCambioEstado(a: .cancelada, cobrarInasistencia: false)
+                    } label: {
+                        Text("Se canceló")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Color.secondary.opacity(0.14))
+                    .foregroundStyle(Color.primary)
+                }
+                .padding(.vertical, 2)
+            }
+
+        case .agendada:
+            Section("Sesión") {
                 Button {
-                    cambiarEstado(a: .realizada, cobrarInasistencia: false)
+                    mostrarReagendar = true
                 } label: {
-                    Label("Marcar como realizada", systemImage: "checkmark.circle.fill")
-                        .font(.headline)
-                        .foregroundStyle(TemaSalud.exito)
+                    Label("Reagendar sesión", systemImage: "calendar.badge.clock")
+                        .font(.subheadline.weight(.semibold))
+                }
+                Button {
+                    prepararRecordatorio()
+                } label: {
+                    Label("Enviar recordatorio", systemImage: "message")
+                        .font(.subheadline.weight(.semibold))
+                }
+                if saldoPendienteParaAnticipo > 0 {
+                    Button {
+                        mostrarFormularioPago = true
+                    } label: {
+                        Label("Registrar anticipo", systemImage: "dollarsign.circle")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(TemaSalud.primario)
+                    }
                 }
             }
 
-        case .porCobrar(let montoPendiente, _):
-            Section("Siguiente paso: registrar cobro") {
+        case .pagoAnticipado(let montoPagado):
+            let evalSII = ConfiguracionSIIEvaluacion.actualDesdePerfil()
+            let pagoSinBoleta = pagosCita.first(where: { !$0.boletaEmitida })
+            let pagoEmitido = pagosCita.first(where: { $0.boletaEmitida })
+            if esSesionFuturaEditable {
+                Section("Sesión") {
+                    Button {
+                        mostrarReagendar = true
+                    } label: {
+                        Label("Reagendar sesión", systemImage: "calendar.badge.clock")
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    Button {
+                        prepararRecordatorio()
+                    } label: {
+                        Label("Enviar recordatorio", systemImage: "message")
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    if saldoPendienteParaAnticipo > 0 {
+                        Button {
+                            mostrarFormularioPago = true
+                        } label: {
+                            Label("Registrar anticipo", systemImage: "dollarsign.circle")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(TemaSalud.primario)
+                        }
+                    }
+                }
+            }
+            Section("Pago anticipado") {
+                Label("Anticipo registrado (\(SincroniaFormato.pesos(montoPagado))). La asistencia y la boleta son independientes.", systemImage: "checkmark.circle.fill")
+                    .font(.caption)
+                    .foregroundStyle(TemaSalud.primario)
+
+                if let pagoSinBoleta {
+                    if let falt = evalSII.validarParaPaciente(pacienteAsociado, modoDemo: false) {
+                        Text(falt.resumenLegible)
+                            .font(.caption)
+                            .foregroundStyle(TemaSalud.advertencia)
+                        if falt.necesitaDatosEnPerfil {
+                            Button(falt.tituloAccionCorta) {
+                                pagoPendienteReabrirRevision = pagoSinBoleta
+                                mostrarPerfilSIISheet = true
+                            }
+                        } else if let pac = pacienteAsociado {
+                            Button(falt.tituloAccionCorta) {
+                                pagoPendienteReabrirRevision = pagoSinBoleta
+                                focoPacienteCompletar = falt.soloFaltaRutReceptor ? .rutReceptor : .nombreReceptor
+                                pacienteParaCompletar = pac
+                            }
+                        }
+                    } else {
+                        Button {
+                            pagoParaRevisionBoleta = pagoSinBoleta
+                        } label: {
+                            Label("Revisar boleta", systemImage: "doc.text.fill")
+                                .font(.headline)
+                                .foregroundStyle(TemaSalud.primario)
+                        }
+                    }
+                } else if let pagoEmitido {
+                    Button {
+                        if let item = VisorBoletaModalItem.crearDesdePago(
+                            pagoEmitido,
+                            paciente: pacienteAsociado,
+                            fechaReferencia: cita.fecha,
+                            modalidad: cita.modalidad.rawValue
+                        ) {
+                            visorBoletaItem = item
+                        }
+                    } label: {
+                        Label("Ver boleta", systemImage: "doc.richtext")
+                            .font(.subheadline.weight(.semibold))
+                    }
+                }
+            }
+
+        case .porCobrar(let montoPendiente, let esSaldoParcial):
+            let saldoCalc = SincroniaReglasSesion.saldoCita(cita, pagosCita: pagosCita, paciente: pacienteAsociado)
+            Section("Siguiente paso: registrar pago") {
+                if saldoCalc.tieneAbonoParcial {
+                    Text("Abonado \(SincroniaFormato.pesos(saldoCalc.totalPagado)) de \(SincroniaFormato.pesos(saldoCalc.arancelReferencia))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 Button {
                     mostrarFormularioPago = true
                 } label: {
@@ -1873,7 +2728,7 @@ struct DetalleCitaView: View {
                         paciente: pacienteAsociado,
                         totalPagado: pagosCita.reduce(0) { $0 + $1.monto },
                         montoPendiente: montoPendiente,
-                        esSaldoParcial: false
+                        esSaldoParcial: esSaldoParcial
                     )
                     contextoCobroPreview = ContextoEnvioCobro(
                         paciente: pacienteAsociado,
@@ -1882,17 +2737,17 @@ struct DetalleCitaView: View {
                         totalPendiente: montoPendiente
                     )
                 } label: {
-                    Label("Enviar cobro al paciente", systemImage: "paperplane")
+                    Label("Solicitar pago", systemImage: "paperplane")
                 }
             }
 
         case .porEmitir:
-            if let pago = pagosCita.first {
+            if let pago = pagosCita.first(where: { !$0.boletaEmitida }) {
                 Section("Siguiente paso: boleta SII") {
                     Button {
                         pagoParaRevisionBoleta = pago
                     } label: {
-                        Label("Revisar y emitir boleta", systemImage: "doc.text.fill")
+                        Label("Revisar boleta", systemImage: "doc.text.fill")
                             .font(.headline)
                             .foregroundStyle(TemaSalud.primario)
                     }
@@ -1904,19 +2759,87 @@ struct DetalleCitaView: View {
                 Text(faltantes.resumenLegible)
                     .font(.subheadline)
                     .foregroundStyle(TemaSalud.advertencia)
-                Button("Completar datos") {
-                    if faltantes.necesitaDatosEnPerfil {
-                        dismiss()
-                        SincroniaNavegacionRouter.ejecutarTrasCerrarModal {
-                            router.irAMiConsulta(.pagosYBoletas)
-                        }
-                    } else if let pac = pacienteAsociado {
+                if faltantes.necesitaDatosEnPerfil {
+                    Button(faltantes.tituloAccionCorta) {
+                        pagoPendienteReabrirRevision = pagosCita.first(where: { !$0.boletaEmitida })
+                        mostrarPerfilSIISheet = true
+                    }
+                } else if let pac = pacienteAsociado {
+                    Button(faltantes.tituloAccionCorta) {
+                        pagoPendienteReabrirRevision = pagosCita.first(where: { !$0.boletaEmitida })
+                        focoPacienteCompletar = faltantes.soloFaltaRutReceptor ? .rutReceptor : .nombreReceptor
                         pacienteParaCompletar = pac
+                    }
+                } else {
+                    Text("La ficha del paciente fue eliminada; no es posible completar datos faltantes del receptor desde aquí.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+        case .emitidaPendienteEnvio, .emitidaYEnviada:
+            if let pagoEmitido = pagosCita.first(where: { $0.boletaEmitida }) {
+                Section("Documento tributario") {
+                    Button {
+                        if let item = VisorBoletaModalItem.crearDesdePago(
+                            pagoEmitido,
+                            paciente: pacienteAsociado,
+                            fechaReferencia: cita.fecha,
+                            modalidad: cita.modalidad.rawValue
+                        ) {
+                            visorBoletaItem = item
+                        }
+                    } label: {
+                        Label("Ver boleta", systemImage: "doc.richtext")
+                            .font(.subheadline.weight(.semibold))
+                    }
+
+                    Button {
+                        if let item = VisorBoletaModalItem.crearDesdePago(
+                            pagoEmitido,
+                            paciente: pacienteAsociado,
+                            fechaReferencia: cita.fecha,
+                            modalidad: cita.modalidad.rawValue
+                        ) {
+                            compartirPDFItem = ShareFileItem(pagoID: pagoEmitido.id, url: item.urlPDF)
+                        }
+                    } label: {
+                        Label("Compartir boleta", systemImage: "square.and.arrow.up")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(TemaSalud.primario)
                     }
                 }
             }
 
-        default:
+        case .cancelada(let pagada):
+            Section("Resultado guardado") {
+                Text(pagada
+                     ? "Sesión cancelada. El pago registrado previamente se conserva en Finanzas."
+                     : "Sesión cancelada.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if pacienteAsociado != nil {
+                    Button("Agendar nueva sesión") {
+                        mostrarNuevaCitaParaPaciente = true
+                    }
+                    .font(.subheadline.weight(.semibold))
+                }
+            }
+
+        case .inasistenciaSinCobro:
+            Section("Resultado guardado") {
+                Text("El paciente no asistió (sin cobro).")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if pacienteAsociado != nil {
+                    Button("Agendar nueva sesión") {
+                        mostrarNuevaCitaParaPaciente = true
+                    }
+                    .font(.subheadline.weight(.semibold))
+                }
+            }
+
+        case .realizadaSinCobro:
             EmptyView()
         }
     }
@@ -1925,37 +2848,77 @@ struct DetalleCitaView: View {
     private func botonEstadoCompacto(_ titulo: String, estado: EstadoCita, color: Color) -> some View {
         let activo = cita.estado == estado
         Button {
-            cambiarEstado(a: estado, cobrarInasistencia: false)
+            solicitarCambioEstado(a: estado, cobrarInasistencia: false)
         } label: {
             Text(titulo)
                 .font(.caption.weight(.semibold))
-                .frame(maxWidth: .infinity, minHeight: 36)
+                .frame(maxWidth: .infinity, minHeight: 44)
         }
         .buttonStyle(.borderedProminent)
-        .tint(activo ? color : color.opacity(0.18))
+        .tint(activo ? color : Color.secondary.opacity(0.14))
         .foregroundStyle(activo ? Color.white : Color.primary)
     }
 
-    private func cambiarEstado(a nuevoEstado: EstadoCita, cobrarInasistencia: Bool) {
-        let ant = cita.estado
-        let cobAnt = cita.cobrarInasistencia
-        cita.estado = nuevoEstado
-        cita.cobrarInasistencia = cobrarInasistencia
-        if nuevoEstado != .agendada {
-            GestorNotificaciones.cancelar(citaID: cita.id)
+    private func solicitarCambioEstado(a nuevoEstado: EstadoCita, cobrarInasistencia: Bool) {
+        let ahora = Date()
+        relojAhora = ahora
+        if (nuevoEstado == .realizada || nuevoEstado == .inasistencia),
+           !SincroniaReglasSesion.permiteRegistrarAsistencia(cita, ahora: ahora) {
+            errorGuardadoDetalle = SincroniaReglasSesion.ErrorCambioEstadoCita.sesionFuturaNoPermiteAsistencia.localizedDescription
+            return
         }
-        try? context.save()
-        SincroniaCloudManager.shared.programarSincronizacionPorCambios(context: context)
-        ultimoCambioDeshacer = SnapshotCambioCita(
-            cambios: [(citaID: cita.id, estadoAnterior: ant, cobrarAnterior: cobAnt)],
-            resumen: "Estado cambiado a \(nuevoEstado == .inasistencia ? "No asistió" : nuevoEstado.rawValue)"
-        )
+        let tieneBoleta = pagosCita.contains(where: \.boletaEmitida)
+        let tienePagos = !pagosCita.isEmpty
+        if (tieneBoleta || tienePagos) && cita.estado != nuevoEstado && (nuevoEstado == .cancelada || nuevoEstado == .agendada || (nuevoEstado == .inasistencia && !cobrarInasistencia)) {
+            let detalleDoc = tieneBoleta
+                ? "Esta sesión ya tiene una boleta emitida y pagos asociados. Cambiar el estado no anula la boleta ante el SII ni borra los pagos registrados."
+                : "Esta sesión ya tiene pagos registrados en Finanzas. Cambiar el estado no elimina ni recalcula esos cobros."
+            confirmarCambioConPagos = (nuevoEstado, cobrarInasistencia, detalleDoc)
+            return
+        }
+        cambiarEstado(a: nuevoEstado, cobrarInasistencia: cobrarInasistencia)
+    }
+
+    private func cambiarEstado(a nuevoEstado: EstadoCita, cobrarInasistencia: Bool) {
+        errorGuardadoDetalle = nil
+        let ahora = Date()
+        relojAhora = ahora
+        let prevEstado = cita.estado
+        let prevCobrar = cita.cobrarInasistencia
+        do {
+            let previo = try SincroniaReglasSesion.validarYAplicarEstado(
+                cita,
+                nuevoEstado: nuevoEstado,
+                cobrarInasistencia: cobrarInasistencia,
+                ahora: ahora
+            )
+            if nuevoEstado != .agendada {
+                GestorNotificaciones.cancelar(citaID: cita.id)
+            }
+            try context.save()
+            SincroniaCloudManager.shared.programarSincronizacionPorCambios(context: context)
+            ultimoCambioDeshacer = SnapshotCambioCita(
+                cambios: [(citaID: cita.id, estadoAnterior: previo.estadoAnterior, cobrarAnterior: previo.cobrarAnterior)],
+                resumen: "Estado cambiado a \(nuevoEstado == .inasistencia ? "No asistió" : nuevoEstado.rawValue)"
+            )
+        } catch let validErr as SincroniaReglasSesion.ErrorCambioEstadoCita {
+            errorGuardadoDetalle = validErr.localizedDescription
+        } catch {
+            cita.estado = prevEstado
+            cita.cobrarInasistencia = prevCobrar
+            errorGuardadoDetalle = "No pudimos guardar el cambio de estado. Inténtalo nuevamente."
+        }
     }
 
     private func deshacer(_ snap: SnapshotCambioCita) {
         for item in snap.cambios where item.citaID == cita.id {
             cita.estado = item.estadoAnterior
             cita.cobrarInasistencia = item.cobrarAnterior
+            if item.estadoAnterior == .agendada {
+                GestorNotificaciones.programar(cita: cita)
+            } else {
+                GestorNotificaciones.cancelar(citaID: cita.id)
+            }
         }
         try? context.save()
         SincroniaCloudManager.shared.programarSincronizacionPorCambios(context: context)
@@ -1999,19 +2962,19 @@ struct ReagendarCitaModalView: View {
 
                 Section("Nuevo horario") {
                     DatePicker("Fecha y hora", selection: $nuevaFecha, displayedComponents: [.date, .hourAndMinute])
-                    Picker("Duración", selection: $nuevaDuracion) {
-                        ForEach(1...90, id: \.self) { minutos in
-                            Text("\(minutos) min").tag(minutos)
-                        }
-                    }
-                    .pickerStyle(.menu)
+                    SincroniaSelectorDuracionView(duracion: $nuevaDuracion)
+                        .padding(.vertical, 2)
                 }
 
                 Section {
-                    Button("Guardar nuevo horario") {
+                    Button {
                         guardar(forzar: false)
+                    } label: {
+                        Text("Guardar nuevo horario")
                     }
-                    .font(.headline)
+                    .buttonStyle(SincroniaPrimaryButtonStyle())
+                    .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                    .listRowBackground(Color.clear)
                 }
             }
             .navigationTitle("Reagendar")
@@ -2051,13 +3014,26 @@ struct ReagendarCitaModalView: View {
             avisoTope = tope
             return
         }
-        cita.fecha = nuevaFecha
-        cita.duracion = duracionFinal
-        if cita.estado == .cancelada {
-            cita.estado = .agendada
+        if cita.estado == .inasistencia || cita.estado == .cancelada {
+            // Preserva el registro histórico de inasistencia o cancelación y agenda una nueva sesión
+            let nueva = Cita(
+                pacienteID: cita.pacienteID,
+                nombrePaciente: paciente?.nombre ?? cita.nombrePaciente,
+                fecha: nuevaFecha,
+                duracion: duracionFinal,
+                modalidad: cita.modalidad,
+                estado: .agendada,
+                notas: "",
+                linkReunion: cita.modalidad == .online ? cita.linkReunion : ""
+            )
+            context.insert(nueva)
+            GestorNotificaciones.programar(cita: nueva)
+        } else {
+            cita.fecha = nuevaFecha
+            cita.duracion = duracionFinal
+            GestorNotificaciones.cancelar(citaID: cita.id)
+            GestorNotificaciones.programar(cita: cita)
         }
-        GestorNotificaciones.cancelar(citaID: cita.id)
-        GestorNotificaciones.programar(cita: cita)
         try? context.save()
         SincroniaCloudManager.shared.programarSincronizacionPorCambios(context: context)
         alReagendar?(nuevaFecha)
@@ -2277,7 +3253,10 @@ struct AsistenteRecordatoriosDiaView: View {
     @Environment(\.dismiss) private var dismiss
 
     private var futurasOAgen: [Cita] {
-        citasDelDia.filter { $0.estado == .agendada }.sorted { $0.fecha < $1.fecha }
+        let ahora = Date()
+        return citasDelDia
+            .filter { SincroniaReglasSesion.esAgendadaVigente($0, ahora: ahora) }
+            .sorted { $0.fecha < $1.fecha }
     }
 
     var body: some View {
@@ -2323,5 +3302,148 @@ struct AsistenteRecordatoriosDiaView: View {
                 }
             }
         }
+    }
+}
+
+/// Selector uniforme de duración (C09): 1 fila de 5 si caben completos; si no, 2 filas equilibradas de 3 y 2; apilado en accesibilidad.
+struct SincroniaSelectorDuracionView: View {
+    @Binding var duracion: Int
+    var alCambiarManual: (() -> Void)? = nil
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var mostrarHojaPersonalizada = false
+    @State private var borradorPersonalizado: Int = 45
+    @State private var ultimaDuracionPersonalizada: Int? = nil
+
+    private let presets = [30, 45, 50, 60]
+
+    private var estaEnOtra: Bool {
+        !presets.contains(duracion)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Duración")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(spacing: 8) {
+                    ForEach(presets, id: \.self) { mins in
+                        botonPreset(mins, ajustarSoloTexto: false)
+                    }
+                    botonOtra(ajustarSoloTexto: false)
+                }
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    // 1. Una sola fila si los 5 caben completos con ancho táctil adecuado
+                    HStack(spacing: 8) {
+                        ForEach(presets, id: \.self) { mins in
+                            botonPreset(mins, ajustarSoloTexto: true)
+                        }
+                        botonOtra(ajustarSoloTexto: true)
+                    }
+
+                    // 2. Dos filas equilibradas de 3 y 2 en el mismo orden
+                    VStack(spacing: 8) {
+                        HStack(spacing: 8) {
+                            ForEach(Array(presets.prefix(3)), id: \.self) { mins in
+                                botonPreset(mins, ajustarSoloTexto: false)
+                            }
+                        }
+                        HStack(spacing: 8) {
+                            botonPreset(presets[3], ajustarSoloTexto: false)
+                            botonOtra(ajustarSoloTexto: false)
+                        }
+                    }
+                }
+            }
+
+            if estaEnOtra {
+                Text("Duración personalizada: \(duracion) min")
+                    .font(.caption)
+                    .foregroundStyle(TemaSalud.primario)
+            }
+        }
+        .onAppear {
+            if !presets.contains(duracion) {
+                ultimaDuracionPersonalizada = duracion
+                borradorPersonalizado = duracion
+            }
+        }
+        .sheet(isPresented: $mostrarHojaPersonalizada) {
+            NavigationStack {
+                VStack(spacing: 12) {
+                    Picker("Duración (minutos)", selection: $borradorPersonalizado) {
+                        ForEach(1...90, id: \.self) { mins in
+                            Text("\(mins) min").tag(mins)
+                        }
+                    }
+                    .pickerStyle(.wheel)
+                    .labelsHidden()
+                }
+                .navigationTitle("Otra duración")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Cancelar") {
+                            mostrarHojaPersonalizada = false
+                        }
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Confirmar") {
+                            let final = min(90, max(1, borradorPersonalizado))
+                            ultimaDuracionPersonalizada = final
+                            duracion = final
+                            alCambiarManual?()
+                            mostrarHojaPersonalizada = false
+                        }
+                        .fontWeight(.semibold)
+                    }
+                }
+            }
+            .presentationDetents([.height(300)])
+        }
+    }
+
+    @ViewBuilder
+    private func botonPreset(_ mins: Int, ajustarSoloTexto: Bool) -> some View {
+        let activo = duracion == mins
+        Button {
+            duracion = mins
+            alCambiarManual?()
+        } label: {
+            Text("\(mins) min")
+                .font(.caption.weight(.semibold))
+                .lineLimit(1)
+                .fixedSize(horizontal: ajustarSoloTexto, vertical: false)
+                .padding(.horizontal, ajustarSoloTexto ? 10 : 8)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(activo ? TemaSalud.primarioFondo : TemaSalud.fondoSuave)
+                .foregroundStyle(activo ? Color.white : Color.primary)
+                .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private func botonOtra(ajustarSoloTexto: Bool) -> some View {
+        let activo = estaEnOtra
+        Button {
+            borradorPersonalizado = estaEnOtra ? duracion : (ultimaDuracionPersonalizada ?? duracion)
+            mostrarHojaPersonalizada = true
+        } label: {
+            Text("Otra")
+                .font(.caption.weight(.semibold))
+                .lineLimit(1)
+                .fixedSize(horizontal: ajustarSoloTexto, vertical: false)
+                .padding(.horizontal, ajustarSoloTexto ? 12 : 8)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(activo ? TemaSalud.primarioFondo : TemaSalud.fondoSuave)
+                .foregroundStyle(activo ? Color.white : Color.primary)
+                .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(estaEnOtra ? "Otra duración, \(duracion) minutos" : "Otra duración")
     }
 }

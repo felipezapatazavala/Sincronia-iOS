@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import UIKit
 
 @MainActor
 enum SincroniaEstadoDatos {
@@ -19,8 +20,16 @@ struct SincroniaApp: App {
         let contenedor = Self.crearContenedorSwiftData()
         modelContainer = contenedor
         #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("--demo-screenshots") {
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("--demo-photo") {
+            SincroniaDemoSeeder.aplicarFotoDemoPerfil()
+        }
+        if args.contains("--demo-screenshots") {
             SincroniaDemoSeeder.aplicarDatosDemo(en: contenedor.mainContext)
+        }
+        if args.contains("--demo-empty") {
+            PerfilStorage.nombre = "Dra. Camila Valenzuela"
+            UserDefaults.standard.set(true, forKey: "ha_visto_onboarding_v1")
         }
         if ProcessInfo.processInfo.arguments.contains("--demo-v12-calendarios") {
             SincroniaCloudManager.shared.aplicarEstadoDemoAutenticadoV12()
@@ -81,6 +90,16 @@ struct SincroniaApp: App {
 
     private static func crearContenedorSwiftData() -> ModelContainer {
         let schema = Schema([Paciente.self, Cita.self, Pago.self, BloqueoAgenda.self])
+        #if DEBUG
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("--demo-screenshots") || args.contains("--demo-empty") || args.contains("--demo-onboarding") {
+            let memConfig = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+            if let memContainer = try? ModelContainer(for: schema, configurations: [memConfig]) {
+                SincroniaEstadoDatos.cloudKitConfiguradoEnProyecto = false
+                return memContainer
+            }
+        }
+        #endif
         let cloudKitEnPlist = (Bundle.main.object(forInfoDictionaryKey: "SincroniaCloudKitHabilitado") as? Bool) == true
 
         if cloudKitEnPlist {
@@ -112,6 +131,32 @@ struct SincroniaApp: App {
 #if DEBUG
 @MainActor
 enum SincroniaDemoSeeder {
+    static func aplicarFotoDemoPerfil() {
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 192, height: 192))
+        let img = renderer.image { ctx in
+            let colors = [
+                UIColor(red: 0.16, green: 0.56, blue: 0.55, alpha: 1.0).cgColor,
+                UIColor(red: 0.36, green: 0.24, blue: 0.72, alpha: 1.0).cgColor
+            ] as CFArray
+            if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1]) {
+                ctx.cgContext.drawLinearGradient(
+                    gradient,
+                    start: CGPoint(x: 0, y: 0),
+                    end: CGPoint(x: 192, y: 192),
+                    options: []
+                )
+            }
+            UIColor(red: 0.99, green: 0.87, blue: 0.78, alpha: 1.0).setFill()
+            ctx.cgContext.fillEllipse(in: CGRect(x: 68, y: 40, width: 56, height: 56))
+            UIColor(red: 0.95, green: 0.93, blue: 1.0, alpha: 0.92).setFill()
+            ctx.cgContext.fillEllipse(in: CGRect(x: 34, y: 108, width: 124, height: 96))
+        }
+        if let data = img.jpegData(compressionQuality: 0.92) {
+            UserDefaults.standard.set(data, forKey: "prof_foto_data")
+            SincroniaPerfilAvatarManager.shared.sincronizarDesdeAlmacenamiento()
+        }
+    }
+
     static func aplicarDatosDemo(en context: ModelContext, esModoDemoAislado: Bool = false) {
         if !esModoDemoAislado {
             UserDefaults.standard.set(true, forKey: "ha_visto_onboarding_v1")
@@ -268,6 +313,30 @@ enum SincroniaDemoSeeder {
         for c in [cHoy1, cHoy2, cHoy3, cHoy4, cFut2] { context.insert(c) }
         crearPago(paciente: pSofia, cita: cHoy1, fecha: hora(inicioHoy, 10, 35), folio: 148, enviadoCanal: "Correo electrónico")
         crearPago(paciente: pMatias, cita: cHoy2, fecha: hora(inicioHoy, 12, 10), folio: nil)
+
+        // Anticipos sintéticos de próximas sesiones ($45.000 + $40.000 = $85.000) para verificación visual §06/§08/§10
+        let anticipoLucas = Pago(
+            pacienteID: pLucas.id,
+            nombrePaciente: pLucas.nombre,
+            citaID: cHoy4.id,
+            fecha: inicioHoy.addingTimeInterval(-3600),
+            monto: 45000,
+            medio: "Transferencia bancaria",
+            observacion: "Anticipo próxima sesión",
+            boletaEmitida: false
+        )
+        let anticipoSofia = Pago(
+            pacienteID: pSofia.id,
+            nombrePaciente: pSofia.nombre,
+            citaID: cFut2.id,
+            fecha: inicioHoy.addingTimeInterval(-1800),
+            monto: 40000,
+            medio: "Transferencia bancaria",
+            observacion: "Anticipo próxima sesión",
+            boletaEmitida: false
+        )
+        context.insert(anticipoLucas)
+        context.insert(anticipoSofia)
 
         let bloqueoAlmuerzoHoy = BloqueoAgenda(
             fechaInicio: hora(inicioHoy, 13, 0),

@@ -21,9 +21,12 @@ struct PerfilProfesionalView: View {
     @AppStorage("prof_nombre") private var nombre = ""
     @AppStorage("prof_profesion") private var profesion = ""
     @AppStorage("prof_foto_data") private var fotoData: Data?
+    @ObservedObject private var avatarManager = SincroniaPerfilAvatarManager.shared
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    @State private var itemFotoSeleccionada: PhotosPickerItem? = nil
+    @State private var mostrarPerfilModal = false
     @State private var path: [MiConsultaSubdestino] = []
+    @State private var confirmarCerrarSesion = false
 
     private var tituloProfesional: String {
         let limpio = nombre.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -37,37 +40,61 @@ struct PerfilProfesionalView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            List {
-                // Cabecera compacta (sin credenciales, RUT ni correos sensibles)
-                Section {
-                    HStack(spacing: 14) {
-                        PhotosPicker(selection: $itemFotoSeleccionada, matching: .images) {
-                            avatarPerfil
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Cambiar foto de perfil")
+            VStack(spacing: 0) {
+                HStack(alignment: .center, spacing: 10) {
+                    Text("Mi consulta")
+                        .font(.largeTitle.bold())
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 8)
+                    SincroniaBrandMark(mostrarTitulo: !dynamicTypeSize.isAccessibilitySize, size: 24)
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 10)
+                .padding(.bottom, 6)
+                .background(Color(.systemGroupedBackground))
 
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(tituloProfesional)
-                                .font(.headline)
-                            Text(subtituloEspecialidad)
-                                .font(.subheadline)
+                List {
+                // Cabecera única de Mi perfil (tocar abre modal Cancelar/Guardar §05 y §11)
+                Section {
+                    Button {
+                        mostrarPerfilModal = true
+                    } label: {
+                        HStack(spacing: 14) {
+                            SincroniaAvatarPerfilView(
+                                miniatura: avatarManager.miniaturaActual,
+                                nombre: nombre,
+                                size: 56
+                            )
+
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(tituloProfesional)
+                                    .font(.headline)
+                                    .foregroundStyle(.primary)
+                                Text(subtituloEspecialidad)
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                Text("Editar mi perfil")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(TemaSalud.primario)
+                            }
+                            Spacer(minLength: 4)
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
                                 .foregroundStyle(.secondary)
+                                .accessibilityHidden(true)
                         }
-                        Spacer(minLength: 4)
+                        .padding(.vertical, 4)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
-                    .padding(.vertical, 4)
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Mi perfil, \(tituloProfesional), Editar mi perfil")
                 }
 
                 // Secciones ordenadas y limpias (§9)
                 Section("Consulta y agenda") {
-                    filaNavegacion(
-                        destino: .miPerfil,
-                        titulo: "Mi perfil",
-                        subtitulo: "Datos de contacto y redes sociales",
-                        icono: "person.text.rectangle",
-                        color: TemaSalud.primario
-                    )
 
                     filaNavegacion(
                         destino: .agendaOnline,
@@ -90,7 +117,7 @@ struct PerfilProfesionalView: View {
                     filaNavegacion(
                         destino: .pagosYBoletas,
                         titulo: "Pagos y boletas",
-                        subtitulo: "Datos bancarios, SII y glosas",
+                        subtitulo: "Datos para recibir pagos y emitir boletas",
                         icono: "building.columns.fill",
                         color: TemaSalud.exito
                     )
@@ -137,26 +164,54 @@ struct PerfilProfesionalView: View {
                         color: TemaSalud.indigo
                     )
                 }
-            }
-            .listStyle(.insetGrouped)
-            .navigationTitle("Mi consulta")
-            .navigationDestination(for: MiConsultaSubdestino.self) { destino in
-                vistaDestino(destino)
-            }
-            .onChange(of: itemFotoSeleccionada) { _, nuevoItem in
-                guard let nuevoItem else { return }
-                Task {
-                    if let data = try? await nuevoItem.loadTransferable(type: Data.self),
-                       let img = UIImage(data: data),
-                       let comprimida = img.jpegData(compressionQuality: 0.72) {
-                        await MainActor.run {
-                            fotoData = comprimida
+
+                if cloudManager.estaAutenticado {
+                    Section {
+                        Button(role: .destructive) {
+                            confirmarCerrarSesion = true
+                        } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: "rectangle.portrait.and.arrow.right")
+                                    .font(.body.weight(.semibold))
+                                    .foregroundStyle(TemaSalud.alerta)
+                                    .frame(width: 28, height: 28)
+                                    .background(TemaSalud.alerta.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                Text("Cerrar sesión")
+                                    .font(.body.weight(.medium))
+                                    .foregroundStyle(TemaSalud.alerta)
+                            }
+                            .padding(.vertical, 2)
                         }
                     }
                 }
             }
+            .listStyle(.insetGrouped)
+            .contentMargins(.top, 4, for: .scrollContent)
+            }
+            .navigationTitle("Mi consulta")
+            .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(for: MiConsultaSubdestino.self) { destino in
+                vistaDestino(destino)
+            }
+            .sheet(isPresented: $mostrarPerfilModal) {
+                NavigationStack {
+                    MiPerfilSubvistaView(esModal: true)
+                }
+            }
+            .confirmationDialog("¿Cerrar sesión en Sincronía?", isPresented: $confirmarCerrarSesion, titleVisibility: .visible) {
+                Button("Cerrar sesión", role: .destructive) {
+                    cloudManager.cerrarSesion(conservarDatosLocales: true)
+                }
+                Button("Cancelar", role: .cancel) {}
+            } message: {
+                Text("Los datos guardados en este iPhone se mantendrán, pero dejarán de sincronizarse con la nube hasta que vuelvas a iniciar sesión.")
+            }
             .onAppear {
+                avatarManager.sincronizarDesdeAlmacenamiento()
                 aplicarDestinoPendienteRouter()
+            }
+            .onChange(of: fotoData) { _, _ in
+                avatarManager.sincronizarDesdeAlmacenamiento()
             }
             .onChange(of: router.miConsultaDestinoSolicitado) { _, _ in
                 aplicarDestinoPendienteRouter()
@@ -185,21 +240,22 @@ struct PerfilProfesionalView: View {
 
     @ViewBuilder
     private var avatarPerfil: some View {
-        if let data = fotoData, let img = UIImage(data: data) {
-            Image(uiImage: img)
-                .resizable()
-                .scaledToFill()
-                .frame(width: 56, height: 56)
-                .clipShape(Circle())
-        } else {
+        SincroniaAvatarPerfilView(
+            miniatura: avatarManager.miniaturaActual,
+            nombre: nombre,
+            size: 56
+        )
+        .overlay(alignment: .bottomTrailing) {
             Circle()
-                .fill(TemaSalud.primario.opacity(0.14))
-                .frame(width: 56, height: 56)
+                .fill(Color(.systemBackground))
+                .frame(width: 22, height: 22)
                 .overlay {
                     Image(systemName: "camera.fill")
-                        .font(.title3)
+                        .font(.system(size: 10, weight: .bold))
                         .foregroundStyle(TemaSalud.primario)
                 }
+                .shadow(color: .black.opacity(0.12), radius: 2, y: 1)
+                .accessibilityHidden(true)
         }
     }
 
@@ -220,7 +276,7 @@ struct PerfilProfesionalView: View {
                     Text(subtitulo)
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                 }
             }
             .padding(.vertical, 2)
@@ -252,37 +308,137 @@ struct PerfilProfesionalView: View {
     }
 }
 
+struct SincroniaFotoPerfilControl: View {
+    let miniatura: UIImage?
+    let nombre: String
+    let tieneFoto: Bool
+    @Binding var itemFotoSeleccionada: PhotosPickerItem?
+    let alQuitarFoto: () -> Void
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 14))
+
+        layout {
+            SincroniaAvatarPerfilView(
+                miniatura: miniatura,
+                nombre: nombre,
+                size: 64
+            )
+
+            VStack(alignment: .leading, spacing: 4) {
+                PhotosPicker(selection: $itemFotoSeleccionada, matching: .images) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "photo")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(width: 24, height: 24, alignment: .center)
+                        Text(tieneFoto ? "Cambiar foto" : "Agregar foto")
+                            .font(.subheadline.weight(.semibold))
+                            .multilineTextAlignment(.leading)
+                    }
+                    .foregroundStyle(TemaSalud.primario)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                if tieneFoto {
+                    Button(role: .destructive, action: alQuitarFoto) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "trash")
+                                .font(.subheadline.weight(.semibold))
+                                .frame(width: 24, height: 24, alignment: .center)
+                            Text("Quitar foto")
+                                .font(.subheadline.weight(.semibold))
+                                .multilineTextAlignment(.leading)
+                        }
+                        .foregroundStyle(TemaSalud.alerta)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+}
+
 // MARK: - 9.1 Mi Perfil (Datos de contacto y redes sociales)
 
-private struct MiPerfilSubvistaView: View {
-    @AppStorage("prof_nombre") private var nombre = ""
-    @AppStorage("prof_profesion") private var profesion = ""
-    @AppStorage("prof_correo") private var correo = ""
-    @AppStorage("prof_telefono") private var telefono = ""
-    @AppStorage("prof_direccion") private var direccionConsulta = ""
-    @AppStorage("prof_link_virtual") private var linkReunionVirtual = ""
-    @AppStorage("prof_instagram") private var instagram = ""
-    @AppStorage("prof_tiktok") private var tiktok = ""
-    @AppStorage("prof_facebook") private var facebook = ""
-    @AppStorage("prof_x") private var redX = ""
+struct MiPerfilSubvistaView: View {
+    var esModal: Bool = false
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var avatarManager = SincroniaPerfilAvatarManager.shared
+
+    @State private var draftNombre = ""
+    @State private var draftProfesion = ""
+    @State private var draftCorreo = ""
+    @State private var draftTelefono = ""
+    @State private var draftDireccionConsulta = ""
+    @State private var draftLinkReunionVirtual = ""
+    @State private var draftInstagram = ""
+    @State private var draftTiktok = ""
+    @State private var draftFacebook = ""
+    @State private var draftRedX = ""
+    @State private var draftFotoData: Data? = nil
+    @State private var draftMiniatura: UIImage? = nil
+    @State private var itemFotoSeleccionada: PhotosPickerItem? = nil
+    @State private var mensajeErrorFoto: String? = nil
+    @State private var cargadoInicialmente = false
+
+    @State private var expandirRedes = false
+
+    private var tieneAlgunaRed: Bool {
+        ![draftInstagram, draftTiktok, draftFacebook, draftRedX].allSatisfy {
+            $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+    }
 
     var body: some View {
         Form {
+            Section {
+                SincroniaFotoPerfilControl(
+                    miniatura: draftMiniatura,
+                    nombre: draftNombre,
+                    tieneFoto: draftFotoData != nil || draftMiniatura != nil,
+                    itemFotoSeleccionada: $itemFotoSeleccionada,
+                    alQuitarFoto: {
+                        draftFotoData = nil
+                        draftMiniatura = nil
+                        mensajeErrorFoto = nil
+                    }
+                )
+                .padding(.vertical, 4)
+
+                if let mensajeErrorFoto {
+                    Text(mensajeErrorFoto)
+                        .font(.caption)
+                        .foregroundStyle(TemaSalud.alerta)
+                }
+            } header: {
+                Text("Foto de perfil")
+            } footer: {
+                Text("Visible solo para ti en Inicio y Mi consulta. Los cambios se aplican al guardar.")
+            }
+
             Section("Identidad profesional") {
-                TextField("Nombre completo (ej. Dra. Camila Valenzuela)", text: $nombre)
+                TextField("Nombre completo (ej. Dra. Camila Valenzuela)", text: $draftNombre)
                     .textContentType(.name)
-                TextField("Profesión o especialidad (ej. Psicología Clínica)", text: $profesion)
+                TextField("Profesión o especialidad (ej. Psicología Clínica)", text: $draftProfesion)
             }
 
             Section {
-                TextField("Correo de la consulta", text: $correo)
+                TextField("Correo de la consulta", text: $draftCorreo)
                     .keyboardType(.emailAddress)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                TextField("WhatsApp profesional", text: $telefono)
+                TextField("WhatsApp profesional", text: $draftTelefono)
                     .keyboardType(.phonePad)
-                TextField("Dirección de atención presencial", text: $direccionConsulta)
-                TextField("Link habitual de videollamada", text: $linkReunionVirtual)
+                TextField("Dirección de atención presencial", text: $draftDireccionConsulta)
+                TextField("Enlace de videollamada", text: $draftLinkReunionVirtual)
                     .keyboardType(.URL)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
@@ -293,33 +449,126 @@ private struct MiPerfilSubvistaView: View {
             }
 
             Section {
-                TextField("Instagram (ej. @tucuenta)", text: $instagram)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                TextField("TikTok (opcional)", text: $tiktok)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                TextField("Facebook (opcional)", text: $facebook)
-                    .textInputAutocapitalization(.never)
-                TextField("X (opcional)", text: $redX)
-                    .textInputAutocapitalization(.never)
-            } header: {
-                Text("Redes sociales")
+                DisclosureGroup(
+                    tieneAlgunaRed ? "Redes sociales" : "Agregar redes sociales",
+                    isExpanded: Binding(
+                        get: { expandirRedes || tieneAlgunaRed },
+                        set: { expandirRedes = $0 }
+                    )
+                ) {
+                    TextField("Instagram (ej. @tucuenta)", text: $draftInstagram)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    TextField("TikTok (opcional)", text: $draftTiktok)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    TextField("Facebook (opcional)", text: $draftFacebook)
+                        .textInputAutocapitalization(.never)
+                    TextField("X (opcional)", text: $draftRedX)
+                        .textInputAutocapitalization(.never)
+                }
             } footer: {
                 Text("Opcional. Puedes mostrar estas redes en tu firma de mensajes y en tu Agenda online.")
             }
         }
         .navigationTitle("Mi perfil")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button("Cancelar") {
+                    dismiss()
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Guardar") {
+                    persistirCambios()
+                    dismiss()
+                }
+                .fontWeight(.semibold)
+            }
+        }
+        .onAppear {
+            cargarDesdeAlmacenamiento()
+        }
+        .onChange(of: itemFotoSeleccionada) { _, nuevoItem in
+            guard let nuevoItem else { return }
+            Task {
+                guard let data = try? await nuevoItem.loadTransferable(type: Data.self),
+                      let comprimida = SincroniaPerfilAvatarManager.comprimirParaPerfil(data),
+                      let miniatura = SincroniaPerfilAvatarManager.generarMiniatura(desde: comprimida, maxPixelSize: 192) else {
+                    await MainActor.run {
+                        mensajeErrorFoto = "No pudimos leer la imagen elegida. Prueba con otra foto."
+                    }
+                    return
+                }
+                await MainActor.run {
+                    mensajeErrorFoto = nil
+                    draftFotoData = comprimida
+                    draftMiniatura = miniatura
+                }
+            }
+        }
+    }
+
+    private func cargarDesdeAlmacenamiento() {
+        let defaults = UserDefaults.standard
+        draftNombre = defaults.string(forKey: "prof_nombre") ?? ""
+        draftProfesion = PerfilStorage.profesion
+        draftCorreo = defaults.string(forKey: "prof_correo") ?? ""
+        draftTelefono = defaults.string(forKey: "prof_telefono") ?? ""
+        draftDireccionConsulta = PerfilStorage.direccionConsulta
+        draftLinkReunionVirtual = defaults.string(forKey: "prof_link_virtual") ?? ""
+        draftInstagram = defaults.string(forKey: "prof_instagram") ?? ""
+        draftTiktok = defaults.string(forKey: "prof_tiktok") ?? ""
+        draftFacebook = defaults.string(forKey: "prof_facebook") ?? ""
+        draftRedX = defaults.string(forKey: "prof_x") ?? ""
+        draftFotoData = defaults.data(forKey: "prof_foto_data")
+        if let raw = draftFotoData, !raw.isEmpty {
+            draftMiniatura = SincroniaPerfilAvatarManager.generarMiniatura(desde: raw, maxPixelSize: 192)
+            if draftMiniatura == nil {
+                mensajeErrorFoto = "La foto guardada anteriormente no se pudo abrir. Puedes elegir una nueva o quitarla."
+            }
+        } else {
+            draftMiniatura = nil
+        }
+        cargadoInicialmente = true
+    }
+
+    private func persistirSiEsModoPush() {
+        guard !esModal, cargadoInicialmente else { return }
+        persistirCambios()
+    }
+
+    private func persistirCambios() {
+        let defaults = UserDefaults.standard
+        defaults.set(draftNombre, forKey: "prof_nombre")
+        defaults.set(draftProfesion, forKey: "prof_profesion")
+        defaults.set(draftCorreo, forKey: "prof_correo")
+        defaults.set(draftTelefono, forKey: "prof_telefono")
+        defaults.set(draftDireccionConsulta, forKey: "prof_direccion")
+        defaults.set(draftLinkReunionVirtual, forKey: "prof_link_virtual")
+        defaults.set(draftInstagram, forKey: "prof_instagram")
+        defaults.set(draftTiktok, forKey: "prof_tiktok")
+        defaults.set(draftFacebook, forKey: "prof_facebook")
+        defaults.set(draftRedX, forKey: "prof_x")
+        if let draftFotoData {
+            defaults.set(draftFotoData, forKey: "prof_foto_data")
+        } else {
+            defaults.removeObject(forKey: "prof_foto_data")
+        }
+        avatarManager.sincronizarDesdeAlmacenamiento()
     }
 }
 
 // MARK: - 9.2 Agenda Online Modular (Reducir Densidad + Agrupación de Horarios + Reglas Claras)
 
 struct SincroniaAgendaOnlineModularView: View {
+    var mostrarBotonCerrar: Bool = false
     @ObservedObject private var cloudManager = SincroniaCloudManager.shared
     @ObservedObject private var bookingCache = SincroniaBookingCache.shared
     @Environment(\.openURL) private var openURL
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var draft: WebBookingSettingsDTO? = nil
     @State private var cargando = false
@@ -329,6 +578,8 @@ struct SincroniaAgendaOnlineModularView: View {
     @State private var errorMsg = ""
     @State private var mostrarAuth = false
     @State private var enlaceCopiado = false
+    @State private var confirmarSalidaSinGuardar = false
+    @State private var mostrarHorariosDisponibles = false
 
     @AppStorage("booking_local_timezone") private var zonaHorariaLocal: String = "America/Santiago"
     @State private var horarioLocal: [String: [WebBookingTimeWindowDTO]] = SincroniaBookingCache.shared.localScheduleFallback
@@ -381,6 +632,23 @@ struct SincroniaAgendaOnlineModularView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+            } else if draft == nil {
+                Section {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Label("No pudimos cargar tu Agenda online.", systemImage: "wifi.exclamationmark")
+                            .font(.subheadline.bold())
+                            .foregroundStyle(TemaSalud.alerta)
+                        Text(errorMsg.isEmpty ? "Revisa tu conexión e inténtalo nuevamente." : errorMsg)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                        Button("Reintentar") {
+                            Task { await cargar() }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(TemaSalud.primario)
+                    }
+                    .padding(.vertical, 4)
+                }
             } else if let current = draft {
                 // Resumen superior + Activación + Compartir
                 Section {
@@ -393,37 +661,80 @@ struct SincroniaAgendaOnlineModularView: View {
                     ))
                     .tint(TemaSalud.exito)
 
-                    if !urlPublica.isEmpty {
-                        VStack(alignment: .leading, spacing: 6) {
+                    if !current.enabled {
+                        Label(
+                            "Al desactivar tu Agenda online, tu enlace deja de aceptar nuevas reservas hasta que vuelvas a activarlo y guardes.",
+                            systemImage: "pause.circle"
+                        )
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    }
+
+                    let enlaceSinPublicar = current.publicUrl.isEmpty
+                        || (bookingCache.settings != nil && current.slug != bookingCache.settings?.slug && hayCambios)
+                    let enlaceActivoPublicado = !current.publicUrl.isEmpty ? current.publicUrl : urlPublica
+
+                    if current.enabled && !enlaceSinPublicar && !enlaceActivoPublicado.isEmpty,
+                       let url = URL(string: enlaceActivoPublicado) {
+                        VStack(alignment: .leading, spacing: 8) {
                             Text("Tu enlace de reservas")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
-                            Text(urlPublica.replacingOccurrences(of: "https://", with: ""))
+                            Text(enlaceActivoPublicado.replacingOccurrences(of: "https://", with: ""))
                                 .font(.subheadline.weight(.medium))
                                 .foregroundStyle(TemaSalud.primario)
                                 .lineLimit(2)
 
-                            HStack(spacing: 10) {
-                                Button(enlaceCopiado ? "Copiado" : "Copiar") {
-                                    UIPasteboard.general.string = urlPublica
+                            ShareLink(item: url) {
+                                Label("Compartir mi agenda", systemImage: "square.and.arrow.up")
+                            }
+                            .buttonStyle(SincroniaPrimaryButtonStyle(minHeight: 48, cornerRadius: 14))
+
+                            let accionesEnlaceLayout = dynamicTypeSize.isAccessibilitySize
+                                ? AnyLayout(VStackLayout(spacing: 12))
+                                : AnyLayout(HStackLayout(spacing: 12))
+                            accionesEnlaceLayout {
+                                Button {
+                                    UIPasteboard.general.string = enlaceActivoPublicado
                                     enlaceCopiado = true
                                     DispatchQueue.main.asyncAfter(deadline: .now() + 2) { enlaceCopiado = false }
+                                } label: {
+                                    Label(
+                                        enlaceCopiado ? "Copiado" : "Copiar enlace",
+                                        systemImage: enlaceCopiado ? "checkmark" : "doc.on.doc"
+                                    )
                                 }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
+                                .buttonStyle(SincroniaSecondaryButtonStyle(color: enlaceCopiado ? TemaSalud.exito : TemaSalud.primario, minHeight: 44, cornerRadius: 14, compacto: true))
 
-                                if let url = URL(string: urlPublica) {
-                                    ShareLink("Compartir", item: url)
-                                        .buttonStyle(.bordered)
-                                        .controlSize(.small)
-
-                                    Button("Abrir") { openURL(url) }
-                                        .buttonStyle(.bordered)
-                                        .controlSize(.small)
+                                Button {
+                                    openURL(url)
+                                } label: {
+                                    Label("Ver mi página", systemImage: "safari")
                                 }
+                                .buttonStyle(SincroniaSecondaryButtonStyle(minHeight: 44, cornerRadius: 14, compacto: true))
                             }
-                            .padding(.top, 2)
                         }
+                        .padding(.top, 2)
+                    } else if current.enabled && enlaceSinPublicar && !urlPublica.isEmpty {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Vista previa del enlace")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Text(urlPublica.replacingOccurrences(of: "https://", with: ""))
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                            Text("Guarda los cambios para publicar este enlace y poder compartirlo.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.vertical, 2)
+                    }
+
+                    Button {
+                        mostrarHorariosDisponibles = true
+                    } label: {
+                        Label("Ver horarios disponibles", systemImage: "calendar.badge.clock")
                     }
                 }
 
@@ -469,9 +780,16 @@ struct SincroniaAgendaOnlineModularView: View {
                     }
 
                     NavigationLink {
-                        SubvistaReglasReservaBookingView(draft: bindingDraft(), hayCambios: $hayCambios)
+                        SubvistaReglasReservaBookingView(
+                            draft: bindingDraft(),
+                            hayCambios: $hayCambios,
+                            alAbrirVistaPrevia: { mostrarHorariosDisponibles = true }
+                        )
                     } label: {
-                        LabeledContent("Reglas de reserva", value: "\(current.minNoticeHours)h aviso · \(current.maxAdvanceDays) días")
+                        let avisoTexto = current.minNoticeHours == 0
+                            ? "Sin anticipación mínima"
+                            : "Con \(current.minNoticeHours) h de anticipación"
+                        LabeledContent("Reglas de reserva", value: "\(avisoTexto) · Hasta \(current.maxAdvanceDays) días")
                     }
                 }
 
@@ -504,31 +822,69 @@ struct SincroniaAgendaOnlineModularView: View {
                     Button {
                         Task { await guardar() }
                     } label: {
-                        HStack {
-                            Spacer()
+                        HStack(spacing: 8) {
                             if guardando {
-                                ProgressView().padding(.trailing, 6)
+                                ProgressView().tint(.white)
                                 Text("Guardando...")
                             } else if cambiosGuardadosToast {
                                 Label("Cambios guardados", systemImage: "checkmark.circle.fill")
-                                    .foregroundStyle(TemaSalud.exito)
                             } else {
                                 Text("Guardar")
                             }
-                            Spacer()
                         }
-                        .font(.headline)
                     }
+                    .buttonStyle(SincroniaPrimaryButtonStyle(color: cambiosGuardadosToast ? TemaSalud.exito : TemaSalud.primario))
                     .disabled(guardando || !hayCambios)
+                    .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                    .listRowBackground(Color.clear)
                 }
             }
         }
         .navigationTitle("Agenda online")
         .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(hayCambios || mostrarBotonCerrar)
+        .toolbar {
+            if hayCambios {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        confirmarSalidaSinGuardar = true
+                    } label: {
+                        Label("Atrás", systemImage: "chevron.left")
+                    }
+                }
+            } else if mostrarBotonCerrar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Cerrar") {
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .confirmationDialog("Cambios sin guardar", isPresented: $confirmarSalidaSinGuardar, titleVisibility: .visible) {
+            Button("Guardar cambios") {
+                Task {
+                    let ok = await guardar()
+                    if ok { dismiss() }
+                }
+            }
+            Button("Descartar cambios", role: .destructive) {
+                hayCambios = false
+                dismiss()
+            }
+            Button("Seguir editando", role: .cancel) {}
+        } message: {
+            Text("Tienes ajustes sin guardar en tu Agenda online.")
+        }
         .task {
             if cloudManager.estaAutenticado && draft == nil {
                 await cargar()
             }
+        }
+        .sheet(isPresented: $mostrarHorariosDisponibles) {
+            VistaPreviaHorariosDisponiblesSheet(
+                draft: draft ?? bookingCache.settings,
+                horarioLocal: horarioLocal
+            )
         }
         .sheet(isPresented: $mostrarAuth) {
             SincroniaCuentaAuthSheetView {
@@ -569,8 +925,9 @@ struct SincroniaAgendaOnlineModularView: View {
         }
     }
 
-    private func guardar() async {
-        guard let actual = draft else { return }
+    @discardableResult
+    private func guardar() async -> Bool {
+        guard let actual = draft else { return false }
         guardando = true
         errorMsg = ""
         defer { guardando = false }
@@ -582,8 +939,10 @@ struct SincroniaAgendaOnlineModularView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
                 cambiosGuardadosToast = false
             }
+            return true
         } catch {
             errorMsg = error.localizedDescription
+            return false
         }
     }
 
@@ -610,6 +969,24 @@ struct SincroniaAgendaOnlineModularView: View {
                 : "\(diasOrden[g.inicioIdx].1) a \(diasOrden[g.finIdx].1.lowercased())"
             return "\(nombre) · \(g.horario)"
         }.joined(separator: " | ")
+    }
+
+    @ViewBuilder
+    private func etiquetaAccionEnlace(titulo: String, icono: String) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: icono)
+                .font(.caption.weight(.semibold))
+            Text(titulo)
+                .font(.caption.weight(.semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .frame(maxWidth: .infinity, minHeight: 36)
+        .padding(.horizontal, 6)
+        .background(TemaSalud.primario.opacity(0.12))
+        .foregroundStyle(TemaSalud.primario)
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .contentShape(Rectangle())
     }
 }
 
@@ -852,20 +1229,46 @@ private struct EditorServicioSimpleView: View {
 private struct SubvistaReglasReservaBookingView: View {
     @Binding var draft: WebBookingSettingsDTO
     @Binding var hayCambios: Bool
+    var alAbrirVistaPrevia: () -> Void = {}
+
+    @State private var reglaExpandida: String? = nil
+
+    private func expandBinding(_ key: String) -> Binding<Bool> {
+        Binding(
+            get: { reglaExpandida == key },
+            set: { nuevo in reglaExpandida = nuevo ? key : nil }
+        )
+    }
+
+    private var ejemploAnticipacion: String {
+        if draft.minNoticeHours == 0 {
+            return "Pueden reservar de inmediato cualquier bloque abierto."
+        }
+        return "Ej.: si son las 10:00, verán horarios desde las \(String(format: "%02d:00", (10 + draft.minNoticeHours) % 24))."
+    }
 
     var body: some View {
         Form {
-            Section("Tiempos de reserva") {
+            Section {
                 ReglaTiempoCarruselRow(
                     titulo: "Anticipación mínima",
                     valorTexto: draft.minNoticeHours == 0
-                        ? "Sin mínimo"
+                        ? "Sin anticipación mínima"
                         : SincroniaFormato.plural(draft.minNoticeHours, "hora antes", "horas antes"),
                     seleccion: Binding(get: { draft.minNoticeHours }, set: { draft.minNoticeHours = $0 }),
                     valores: Array(0...168),
                     etiquetaValor: { h in
-                        h == 0 ? "Sin mínimo" : SincroniaFormato.plural(h, "hora antes", "horas antes")
+                        h == 0 ? "Sin anticipación mínima" : SincroniaFormato.plural(h, "hora antes", "horas antes")
                     },
+                    presets: [
+                        ReglaTiempoPreset(titulo: "Sin mínimo", valor: 0),
+                        ReglaTiempoPreset(titulo: "2h", valor: 2),
+                        ReglaTiempoPreset(titulo: "4h", valor: 4),
+                        ReglaTiempoPreset(titulo: "12h", valor: 12),
+                        ReglaTiempoPreset(titulo: "24h", valor: 24)
+                    ],
+                    ejemplo: ejemploAnticipacion,
+                    isExpandedExternal: expandBinding("minNotice"),
                     alCambiar: { hayCambios = true }
                 )
 
@@ -877,6 +1280,15 @@ private struct SubvistaReglasReservaBookingView: View {
                     etiquetaValor: { d in
                         SincroniaFormato.plural(d, "día", "días")
                     },
+                    presets: [
+                        ReglaTiempoPreset(titulo: "7 días", valor: 7),
+                        ReglaTiempoPreset(titulo: "15 días", valor: 15),
+                        ReglaTiempoPreset(titulo: "30 días", valor: 30),
+                        ReglaTiempoPreset(titulo: "60 días", valor: 60),
+                        ReglaTiempoPreset(titulo: "90 días", valor: 90)
+                    ],
+                    ejemplo: "Los pacientes pueden agendar hasta \(SincroniaFormato.plural(draft.maxAdvanceDays, "día", "días")) hacia adelante.",
+                    isExpandedExternal: expandBinding("maxAdvance"),
                     alCambiar: { hayCambios = true }
                 )
 
@@ -894,8 +1306,19 @@ private struct SubvistaReglasReservaBookingView: View {
                         if h == 0 { return "Sin anticipación (0 h)" }
                         return SincroniaFormato.plural(h, "hora antes", "horas antes")
                     },
+                    presets: [
+                        ReglaTiempoPreset(titulo: "No permitir", valor: -1),
+                        ReglaTiempoPreset(titulo: "Sin límite", valor: 0),
+                        ReglaTiempoPreset(titulo: "12h", valor: 12),
+                        ReglaTiempoPreset(titulo: "24h", valor: 24),
+                        ReglaTiempoPreset(titulo: "48h", valor: 48)
+                    ],
+                    ejemplo: "Se reflejará automáticamente en el correo de confirmación.",
+                    isExpandedExternal: expandBinding("cancelNotice"),
                     alCambiar: { hayCambios = true }
                 )
+            } header: {
+                Text("Tiempos de reserva")
             }
 
             Section("Bloques de la agenda") {
@@ -903,8 +1326,16 @@ private struct SubvistaReglasReservaBookingView: View {
                     titulo: "Intervalo entre horarios",
                     valorTexto: "Cada \(draft.slotStepMinutes) min",
                     seleccion: Binding(get: { draft.slotStepMinutes }, set: { draft.slotStepMinutes = $0 }),
-                    valores: Array(1...120),
+                    valores: Array(5...120),
                     etiquetaValor: { m in "Cada \(m) min" },
+                    presets: [
+                        ReglaTiempoPreset(titulo: "15 min", valor: 15),
+                        ReglaTiempoPreset(titulo: "30 min", valor: 30),
+                        ReglaTiempoPreset(titulo: "45 min", valor: 45),
+                        ReglaTiempoPreset(titulo: "60 min", valor: 60)
+                    ],
+                    ejemplo: "Ej.: con intervalo de \(draft.slotStepMinutes) min se ofrecen turnos desde las 09:00 cada \(draft.slotStepMinutes) min.",
+                    isExpandedExternal: expandBinding("slotStep"),
                     alCambiar: { hayCambios = true }
                 )
 
@@ -914,8 +1345,24 @@ private struct SubvistaReglasReservaBookingView: View {
                     seleccion: Binding(get: { draft.bufferMinutes }, set: { draft.bufferMinutes = $0 }),
                     valores: Array(0...120),
                     etiquetaValor: { m in m == 0 ? "Sin pausa (0 min)" : "\(m) min" },
+                    presets: [
+                        ReglaTiempoPreset(titulo: "Sin pausa", valor: 0),
+                        ReglaTiempoPreset(titulo: "5 min", valor: 5),
+                        ReglaTiempoPreset(titulo: "10 min", valor: 10),
+                        ReglaTiempoPreset(titulo: "15 min", valor: 15)
+                    ],
+                    ejemplo: draft.bufferMinutes == 0 ? "Las sesiones pueden quedar seguidas." : "Deja \(draft.bufferMinutes) min libres al terminar cada cita.",
+                    isExpandedExternal: expandBinding("buffer"),
                     alCambiar: { hayCambios = true }
                 )
+            }
+
+            Section {
+                Button {
+                    alAbrirVistaPrevia()
+                } label: {
+                    Label("Ver horarios disponibles", systemImage: "eye")
+                }
             }
 
             Section("Datos y avisos") {
@@ -931,6 +1378,154 @@ private struct SubvistaReglasReservaBookingView: View {
         }
         .navigationTitle("Reglas de reserva")
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+enum SincroniaHorariosDisponiblesCalculator {
+    struct DiaDisponible: Identifiable {
+        let fecha: Date
+        let slots: [Date]
+        var id: Date { fecha }
+    }
+
+    static func proximosDias(
+        schedule: [String: [WebBookingTimeWindowDTO]],
+        duracionServicioMin: Int,
+        slotStepMin: Int,
+        bufferMin: Int,
+        minNoticeHours: Int,
+        maxAdvanceDays: Int,
+        citas: [Cita],
+        bloqueos: [BloqueoAgenda],
+        externos: [SincroniaExternalBusyEvent] = [],
+        ahora: Date = Date(),
+        diasMostrar: Int = 7
+    ) -> [DiaDisponible] {
+        let cal = SincroniaFormato.calendarioConsulta
+        let inicioHoy = cal.startOfDay(for: ahora)
+        let limiteMinimoReserva = ahora.addingTimeInterval(TimeInterval(max(0, minNoticeHours) * 3600))
+        let limiteMaximoDia = cal.date(byAdding: .day, value: max(1, maxAdvanceDays), to: inicioHoy) ?? ahora
+        let duracion = max(15, duracionServicioMin)
+        let paso = max(5, slotStepMin)
+        let pausa = max(0, bufferMin)
+
+        var dias: [DiaDisponible] = []
+        let totalDias = min(max(1, diasMostrar), max(1, maxAdvanceDays) + 1)
+
+        for offset in 0..<totalDias {
+            guard let dia = cal.date(byAdding: .day, value: offset, to: inicioHoy),
+                  dia <= limiteMaximoDia else { continue }
+            let weekdayApple = cal.component(.weekday, from: dia) // 1=Dom .. 7=Sab
+            let claveDia = String(weekdayApple == 1 ? 7 : weekdayApple - 1) // 1=Lun .. 7=Dom
+            let ventanas = schedule[claveDia] ?? []
+            guard !ventanas.isEmpty else { continue }
+
+            var slotsDia: [Date] = []
+            for v in ventanas {
+                let p1 = v.start.split(separator: ":").compactMap { Int($0) }
+                let p2 = v.end.split(separator: ":").compactMap { Int($0) }
+                guard p1.count == 2, p2.count == 2 else { continue }
+                let startMin = p1[0] * 60 + p1[1]
+                let endMin = (p2[0] == 23 && p2[1] == 59) ? 1440 : (p2[0] * 60 + p2[1])
+                var curMin = startMin
+                while curMin + duracion <= endMin {
+                    if let slotStart = cal.date(byAdding: .minute, value: curMin, to: dia) {
+                        let slotEnd = slotStart.addingTimeInterval(TimeInterval((duracion + pausa) * 60))
+                        let slotRealEnd = slotStart.addingTimeInterval(TimeInterval(duracion * 60))
+                        if slotStart >= limiteMinimoReserva {
+                            let chocaCita = citas.contains { c in
+                                guard c.estado != .cancelada else { return false }
+                                let cFin = SincroniaReglasSesion.fechaFin(c).addingTimeInterval(TimeInterval(pausa * 60))
+                                return c.fecha < slotRealEnd && slotEnd > c.fecha && slotStart < cFin
+                            }
+                            let chocaBloqueo = bloqueos.contains { b in
+                                let bFin = b.fechaInicio.addingTimeInterval(TimeInterval(max(15, b.duracionMinutos) * 60))
+                                return b.fechaInicio < slotRealEnd && bFin > slotStart
+                            }
+                            let chocaExterno = externos.contains { ev in
+                                guard !ev.allDay else { return ev.ocupaDia(dia) }
+                                return ev.start < slotRealEnd && ev.end > slotStart
+                            }
+                            if !chocaCita && !chocaBloqueo && !chocaExterno {
+                                slotsDia.append(slotStart)
+                            }
+                        }
+                    }
+                    curMin += paso
+                }
+            }
+            if !slotsDia.isEmpty {
+                dias.append(DiaDisponible(fecha: dia, slots: slotsDia))
+            }
+        }
+        return dias
+    }
+}
+
+private struct VistaPreviaHorariosDisponiblesSheet: View {
+    let draft: WebBookingSettingsDTO?
+    let horarioLocal: [String: [WebBookingTimeWindowDTO]]
+
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var calendarManager = SincroniaCalendarManager.shared
+    @Query private var citas: [Cita]
+    @Query private var bloqueos: [BloqueoAgenda]
+
+    private var diasDisponibles: [SincroniaHorariosDisponiblesCalculator.DiaDisponible] {
+        let sched = draft?.weeklySchedule ?? horarioLocal
+        let dur = draft?.services.first?.duracion ?? 50
+        return SincroniaHorariosDisponiblesCalculator.proximosDias(
+            schedule: sched,
+            duracionServicioMin: dur,
+            slotStepMin: draft?.slotStepMinutes ?? 30,
+            bufferMin: draft?.bufferMinutes ?? 10,
+            minNoticeHours: draft?.minNoticeHours ?? 4,
+            maxAdvanceDays: draft?.maxAdvanceDays ?? 30,
+            citas: citas,
+            bloqueos: bloqueos,
+            externos: calendarManager.externalBusyEvents,
+            ahora: Date(),
+            diasMostrar: 7
+        )
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if diasDisponibles.isEmpty {
+                    ContentUnavailableView(
+                        "Sin horarios disponibles en los próximos 7 días",
+                        systemImage: "calendar.badge.exclamationmark",
+                        description: Text("Revisa tus horarios semanales, bloqueos o la anticipación mínima configurada.")
+                    )
+                } else {
+                    ForEach(diasDisponibles) { dia in
+                        Section(SincroniaFormato.fechaLarga(dia.fecha, capitalizarInicio: true)) {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 72), spacing: 8)], spacing: 8) {
+                                ForEach(dia.slots, id: \.self) { slot in
+                                    Text(SincroniaFormato.hora(slot))
+                                        .font(.caption.weight(.semibold).monospacedDigit())
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 6)
+                                        .frame(maxWidth: .infinity)
+                                        .background(TemaSalud.primario.opacity(0.12))
+                                        .foregroundStyle(TemaSalud.primario)
+                                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                                }
+                            }
+                            .padding(.vertical, 4)
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Horarios disponibles")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Cerrar") { dismiss() }
+                }
+            }
+        }
     }
 }
 
@@ -999,7 +1594,8 @@ private struct SubvistaEvaluacionesBookingView: View {
 
 // MARK: - 9.3 Pagos y Boletas (§9.3)
 
-private struct MiPagosYBoletasSubvistaView: View {
+struct MiPagosYBoletasSubvistaView: View {
+    @AppStorage("prof_correo") private var correoProfesional = ""
     @AppStorage("prof_banco_titular") private var titularCuenta = ""
     @AppStorage("prof_banco_rut") private var rutBanco = ""
     @AppStorage("prof_banco_nombre") private var nombreBanco = "Banco Estado"
@@ -1028,8 +1624,8 @@ private struct MiPagosYBoletasSubvistaView: View {
     var body: some View {
         Form {
             Section {
-                Picker("¿A nombre de quién emites?", selection: $tipoContribuyenteSII) {
-                    Text("A título personal (BHE)").tag(TipoContribuyenteSII.personaNatural.rawValue)
+                Picker("¿Quién emite la boleta?", selection: $tipoContribuyenteSII) {
+                    Text("A mi nombre").tag(TipoContribuyenteSII.personaNatural.rawValue)
                     Text("Sociedad de profesionales").tag(TipoContribuyenteSII.sociedadProfesionales.rawValue)
                     Text("Empresa 1ª Categoría").tag(TipoContribuyenteSII.empresaPrimeraCat.rawValue)
                 }
@@ -1045,7 +1641,7 @@ private struct MiPagosYBoletasSubvistaView: View {
                     }
                 }
 
-                TextField("RUT emisor SII", text: $rutSII)
+                TextField("RUT de quien emite", text: $rutSII)
                     .textInputAutocapitalization(.characters)
                     .autocorrectionDisabled()
                     .onChange(of: rutSII) { _, nuevo in
@@ -1064,16 +1660,53 @@ private struct MiPagosYBoletasSubvistaView: View {
                         }
                 }
 
-                Picker("Régimen / Retención", selection: $regimenBoletaSII) {
+                let tasaBps = CalculadoraHonorarios.tasaRetencionBasisPoints(para: Date())
+                let tasaPctTexto = CalculadoraHonorarios.formatearTasaPorcentaje(tasaBps)
+                Picker("¿Quién se encarga de la retención?", selection: $regimenBoletaSII) {
                     if tipoContribuyenteEnum == .empresaPrimeraCat {
                         Text("e-Boleta Exenta IVA").tag(RegimenBoletaSII.eboletaExenta.rawValue)
-                        Text("e-Boleta Afecta 19% IVA").tag(RegimenBoletaSII.eboletaAfecta.rawValue)
+                        Text("e-Boleta Afecta 19 % IVA").tag(RegimenBoletaSII.eboletaAfecta.rawValue)
                     } else {
-                        Text("BHE · Retiene Emisor (15,25%)").tag(RegimenBoletaSII.emisor.rawValue)
-                        Text("BHE · Retiene Receptor").tag(RegimenBoletaSII.receptor.rawValue)
-                        Text("BHE · Sin Retención (Sociedad 0%)").tag(RegimenBoletaSII.sinRetencion.rawValue)
+                        Text("Yo me encargo de la retención").tag(RegimenBoletaSII.emisor.rawValue)
+                        Text("El receptor se encarga de la retención").tag(RegimenBoletaSII.receptor.rawValue)
+                        if tipoContribuyenteEnum == .sociedadProfesionales {
+                            Text("Sin retención").tag(RegimenBoletaSII.sinRetencion.rawValue)
+                        }
                     }
                 }
+                .onChange(of: tipoContribuyenteSII) { _, nuevo in
+                    if nuevo == TipoContribuyenteSII.personaNatural.rawValue,
+                       regimenBoletaSII == RegimenBoletaSII.sinRetencion.rawValue || regimenBoletaSII == RegimenBoletaSII.eboletaExenta.rawValue || regimenBoletaSII == RegimenBoletaSII.eboletaAfecta.rawValue {
+                        regimenBoletaSII = RegimenBoletaSII.emisor.rawValue
+                    } else if nuevo == TipoContribuyenteSII.sociedadProfesionales.rawValue,
+                              regimenBoletaSII == RegimenBoletaSII.eboletaExenta.rawValue || regimenBoletaSII == RegimenBoletaSII.eboletaAfecta.rawValue {
+                        regimenBoletaSII = RegimenBoletaSII.sinRetencion.rawValue
+                    } else if nuevo == TipoContribuyenteSII.empresaPrimeraCat.rawValue,
+                              regimenBoletaSII != RegimenBoletaSII.eboletaExenta.rawValue && regimenBoletaSII != RegimenBoletaSII.eboletaAfecta.rawValue {
+                        regimenBoletaSII = RegimenBoletaSII.eboletaExenta.rawValue
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    if tipoContribuyenteEnum == .personaNatural {
+                        Text("Emitirás Boleta de Honorarios Electrónica (BHE) con tu RUT personal.")
+                    } else if tipoContribuyenteEnum == .sociedadProfesionales {
+                        Text("Emitirás BHE con el RUT de tu sociedad de profesionales.")
+                    } else {
+                        Text("Emitirás e-Boleta de Primera Categoría (exenta o afecta a 19% IVA).")
+                    }
+                    if tipoContribuyenteEnum != .empresaPrimeraCat {
+                        if regimenBoletaSII == RegimenBoletaSII.emisor.rawValue {
+                            Text("Efecto: se retiene y declara el \(tasaPctTexto) con cargo a tu boleta (pagado antes del 12 del mes siguiente).")
+                        } else if regimenBoletaSII == RegimenBoletaSII.receptor.rawValue {
+                            Text("Efecto: el receptor (empresa o paciente habilitado) retiene el \(tasaPctTexto) y recibes el monto líquido.")
+                        } else {
+                            Text("Efecto: emisión sin retención (0 %) para sociedad de profesionales acogida.")
+                        }
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
 
                 Button {
                     mostrarClaveSheet = true
@@ -1096,25 +1729,53 @@ private struct MiPagosYBoletasSubvistaView: View {
                 NavigationLink {
                     ConfigurarGlosasBoletaView()
                 } label: {
-                    LabeledContent("Texto predeterminado", value: descripcionPrestacionMostrada)
+                    LabeledContent("Descripción habitual de la sesión", value: descripcionPrestacionMostrada)
                 }
+                Text("Descripción que aparecerá en la boleta emitida.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             Section {
-                TextField("Titular de la cuenta", text: $titularCuenta)
-                TextField("RUT titular", text: $rutBanco)
-                    .onChange(of: rutBanco) { _, nuevo in
-                        let fmt = ValidadorRUT.formatear(nuevo)
-                        if fmt != nuevo { rutBanco = fmt }
-                    }
+                LabeledContent("Nombre del titular") {
+                    TextField("Tu nombre completo", text: $titularCuenta)
+                        .multilineTextAlignment(.trailing)
+                }
+                LabeledContent("RUT del titular") {
+                    TextField("12.345.678-9", text: $rutBanco)
+                        .multilineTextAlignment(.trailing)
+                        .keyboardType(.asciiCapable)
+                        .onChange(of: rutBanco) { _, nuevo in
+                            let fmt = ValidadorRUT.formatear(nuevo)
+                            if fmt != nuevo { rutBanco = fmt }
+                        }
+                }
                 Picker("Banco", selection: $nombreBanco) {
                     ForEach(CatalogosBancariosChile.bancos, id: \.self) { b in Text(b).tag(b) }
                 }
                 Picker("Tipo de cuenta", selection: $tipoCuenta) {
                     ForEach(CatalogosBancariosChile.tiposCuenta, id: \.self) { t in Text(t).tag(t) }
                 }
-                TextField("Número de cuenta", text: $numeroCuenta)
-                    .keyboardType(.numberPad)
+                LabeledContent("Número de cuenta") {
+                    TextField("00012345678", text: $numeroCuenta)
+                        .multilineTextAlignment(.trailing)
+                        .monospacedDigit()
+                        .keyboardType(.asciiCapable)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Correo de avisos")
+                        .font(.body)
+                        .foregroundStyle(.primary)
+                    TextField("correo@ejemplo.cl", text: $correoProfesional, axis: .vertical)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(1...4)
+                        .keyboardType(.emailAddress)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                }
+                .padding(.vertical, 2)
             } header: {
                 Text("Datos bancarios para transferencias")
             } footer: {
@@ -1242,13 +1903,16 @@ struct ConfigurarGlosasBoletaView: View {
 // MARK: - 9.5 Mensajes y Recordatorios (Ejemplo Real Primero + Personalización Colapsada)
 
 struct PersonalizarPlantillasView: View {
+    @AppStorage("incluir_pie_sincronia_mensajes") private var incluirPieSincronia = true
+    @State private var abrirEditorDemo = false
+
     var body: some View {
         List {
             Section("Agenda y citas") {
-                NavigationLink {
+                NavigationLink(isActive: $abrirEditorDemo) {
                     EditorPlantillaView(tipo: .confirmacionCita)
                 } label: {
-                    Label("Confirmación de cita", systemImage: "calendar.badge.checkmark")
+                    Label("Confirmación de sesión", systemImage: "calendar.badge.checkmark")
                 }
                 NavigationLink {
                     EditorPlantillaView(tipo: .recordatorioSesion)
@@ -1261,12 +1925,12 @@ struct PersonalizarPlantillasView: View {
                 NavigationLink {
                     EditorPlantillaView(tipo: .cobroWhatsApp)
                 } label: {
-                    Label("Cobro por WhatsApp", systemImage: "message")
+                    Label("Solicitud de pago por WhatsApp", systemImage: "message")
                 }
                 NavigationLink {
                     EditorPlantillaView(tipo: .cobroCorreo)
                 } label: {
-                    Label("Cobro por correo", systemImage: "envelope")
+                    Label("Solicitud de pago por correo", systemImage: "envelope")
                 }
             }
 
@@ -1279,24 +1943,38 @@ struct PersonalizarPlantillasView: View {
                 NavigationLink {
                     EditorPlantillaView(tipo: .envioBoleta)
                 } label: {
-                    Label("Envío de boleta SII", systemImage: "doc.text")
+                    Label("Envío de boleta", systemImage: "doc.text")
                 }
+            }
+
+            Section {
+                Toggle("Incluir firma 'Enviado desde Sincronía'", isOn: $incluirPieSincronia)
+                    .tint(TemaSalud.primario)
+            } footer: {
+                Text("Puedes desactivarlo si prefieres firmar únicamente con tus datos profesionales.")
             }
         }
         .navigationTitle("Mensajes")
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("--demo-editor-mensaje") {
+                abrirEditorDemo = true
+            }
+            #endif
+        }
     }
 }
 
 struct EditorPlantillaView: View {
     let tipo: TipoPlantillaMensaje
-    @State private var textoPlantilla: String = ""
+    @State private var textoPlantillaVisual: String = ""
+    @State private var textoInicialAlCargar: String = ""
+    @State private var cargoTextoInicial = false
     @State private var expandirEditor = false
-
-    private let tokensCompatibles = [
-        "{paciente}", "{receptor}", "{fecha}", "{hora}", "{monto}",
-        "{modalidad}", "{link}", "{folio}", "{profesional}", "{datos_bancarios}", "{firma}"
-    ]
+    @State private var confirmarRestablecer = false
+    @State private var mostrarCambiosGuardados = false
+    @State private var tareaDebouncedGuardado: Task<Void, Never>? = nil
 
     private var vistaPreviaReal: String {
         let pacEjemplo = Paciente(
@@ -1340,48 +2018,123 @@ struct EditorPlantillaView: View {
                     .padding(.vertical, 4)
             }
 
-            // Personalización colapsada con tokens tocables
+            // Personalización colapsada con datos legibles (sin llaves crudas §11)
             Section {
                 DisclosureGroup("Personalizar mensaje", isExpanded: $expandirEditor) {
-                    TextField("Plantilla", text: $textoPlantilla, axis: .vertical)
+                    TextField("Mensaje", text: $textoPlantillaVisual, axis: .vertical)
                         .lineLimit(5...12)
-                        .onChange(of: textoPlantilla) { _, nuevo in
-                            PlantillasMensajesStorage.guardarTexto(nuevo, para: tipo)
+                        .onChange(of: textoPlantillaVisual) { _, nuevoVisual in
+                            let rawSerializado = TipoPlantillaMensaje.serializarDesdeEdicion(nuevoVisual)
+                            PlantillasMensajesStorage.guardarTexto(rawSerializado, para: tipo)
+                            guard cargoTextoInicial else { return }
+                            programarConfirmacionGuardado(textoActual: nuevoVisual)
                         }
 
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            ForEach(tokensCompatibles, id: \.self) { token in
-                                Button(token) {
-                                    textoPlantilla += " \(token)"
-                                    PlantillasMensajesStorage.guardarTexto(textoPlantilla, para: tipo)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Insertar dato")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(tipo.variablesDisponibles, id: \.self) { token in
+                                    let label = TipoPlantillaMensaje.etiquetaAmigable(para: token)
+                                    Button {
+                                        let chip = "[\(label)]"
+                                        let sep = (textoPlantillaVisual.isEmpty || textoPlantillaVisual.hasSuffix(" ") || textoPlantillaVisual.hasSuffix("\n")) ? "" : " "
+                                        textoPlantillaVisual += "\(sep)\(chip)"
+                                        let raw = TipoPlantillaMensaje.serializarDesdeEdicion(textoPlantillaVisual)
+                                        PlantillasMensajesStorage.guardarTexto(raw, para: tipo)
+                                    } label: {
+                                        HStack(spacing: 4) {
+                                            Image(systemName: "plus.circle.fill")
+                                                .font(.caption2)
+                                            Text(label)
+                                                .font(.caption.weight(.semibold))
+                                        }
+                                        .padding(.horizontal, 10)
+                                        .frame(minHeight: 34)
+                                        .background(TemaSalud.primario.opacity(0.12))
+                                        .foregroundStyle(TemaSalud.primario)
+                                        .clipShape(Capsule())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("Insertar dato \(label)")
                                 }
-                                .font(.caption.monospaced())
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
                             }
+                            .padding(.vertical, 2)
                         }
-                        .padding(.vertical, 4)
+                    }
+
+                    if mostrarCambiosGuardados {
+                        Label("Cambios guardados", systemImage: "checkmark.circle.fill")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(TemaSalud.exito)
                     }
 
                     Button("Restablecer mensaje original", role: .destructive) {
-                        PlantillasMensajesStorage.restablecer(tipo: tipo)
-                        textoPlantilla = PlantillasMensajesStorage.obtenerTexto(para: tipo)
+                        confirmarRestablecer = true
                     }
                 }
             }
         }
         .navigationTitle(tipo.titulo)
         .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog("¿Restablecer el mensaje original?", isPresented: $confirmarRestablecer, titleVisibility: .visible) {
+            Button("Restablecer", role: .destructive) {
+                PlantillasMensajesStorage.restablecer(tipo: tipo)
+                let restablecido = TipoPlantillaMensaje.visualizarTokensParaEdicion(PlantillasMensajesStorage.obtenerTexto(para: tipo))
+                cargoTextoInicial = false
+                textoPlantillaVisual = restablecido
+                textoInicialAlCargar = restablecido
+                cargoTextoInicial = true
+                mostrarCambiosGuardados = false
+            }
+            Button("Cancelar", role: .cancel) {}
+        } message: {
+            Text("Se perderán las personalizaciones guardadas para esta plantilla.")
+        }
         .onAppear {
-            textoPlantilla = PlantillasMensajesStorage.obtenerTexto(para: tipo)
+            let inicial = TipoPlantillaMensaje.visualizarTokensParaEdicion(PlantillasMensajesStorage.obtenerTexto(para: tipo))
+            cargoTextoInicial = false
+            textoInicialAlCargar = inicial
+            textoPlantillaVisual = inicial
+            mostrarCambiosGuardados = false
+            DispatchQueue.main.async {
+                cargoTextoInicial = true
+            }
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("--demo-editor-mensaje") {
+                expandirEditor = true
+            }
+            #endif
+        }
+        .onDisappear {
+            tareaDebouncedGuardado?.cancel()
+        }
+    }
+
+    private func programarConfirmacionGuardado(textoActual: String) {
+        tareaDebouncedGuardado?.cancel()
+        guard textoActual != textoInicialAlCargar else {
+            mostrarCambiosGuardados = false
+            return
+        }
+        mostrarCambiosGuardados = false
+        tareaDebouncedGuardado = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeInOut(duration: 0.2)) {
+                mostrarCambiosGuardados = true
+            }
+            textoInicialAlCargar = textoActual
         }
     }
 }
 
 // MARK: - 9.6 Cuenta y Sincronización (Separa Cambios Recientes de Total Real §3 #9)
 
-private struct MiCuentaYSincronizacionSubvistaView: View {
+struct MiCuentaYSincronizacionSubvistaView: View {
     @Environment(\.modelContext) private var context
     @ObservedObject private var cloudManager = SincroniaCloudManager.shared
 
@@ -1392,6 +2145,7 @@ private struct MiCuentaYSincronizacionSubvistaView: View {
     @State private var mostrarAuth = false
     @State private var expandirDetallesSync = false
     @State private var sincronizandoAhora = false
+    @State private var confirmarCerrarSesion = false
 
     var body: some View {
         Form {
@@ -1415,10 +2169,15 @@ private struct MiCuentaYSincronizacionSubvistaView: View {
 
                 Section("Estado de sincronización") {
                     if let fecha = cloudManager.ultimaSincronizacion {
-                        LabeledContent("Última actualización", value: SincroniaFormato.fechaCompacta(fecha))
+                        let fechaTxt = SincroniaFormato.calendarioConsulta.isDateInToday(fecha)
+                            ? "Hoy, \(SincroniaFormato.hora(fecha))"
+                            : "\(SincroniaFormato.fechaCompacta(fecha)), \(SincroniaFormato.hora(fecha))"
+                        LabeledContent("Última sincronización correcta", value: fechaTxt)
+                    } else {
+                        LabeledContent("Última sincronización correcta", value: "Aún sin sincronizar")
                     }
                     if let err = cloudManager.ultimoError, !err.isEmpty {
-                        Text(err)
+                        Text("Error en el último intento: \(err)")
                             .font(.caption)
                             .foregroundStyle(TemaSalud.alerta)
                     }
@@ -1455,7 +2214,7 @@ private struct MiCuentaYSincronizacionSubvistaView: View {
 
                 Section {
                     Button("Cerrar sesión (mantener datos en el iPhone)", role: .destructive) {
-                        cloudManager.cerrarSesion(conservarDatosLocales: true)
+                        confirmarCerrarSesion = true
                     }
                 }
             }
@@ -1464,6 +2223,14 @@ private struct MiCuentaYSincronizacionSubvistaView: View {
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $mostrarAuth) {
             SincroniaCuentaAuthSheetView()
+        }
+        .confirmationDialog("¿Cerrar sesión en Sincronía?", isPresented: $confirmarCerrarSesion, titleVisibility: .visible) {
+            Button("Cerrar sesión", role: .destructive) {
+                cloudManager.cerrarSesion(conservarDatosLocales: true)
+            }
+            Button("Cancelar", role: .cancel) {}
+        } message: {
+            Text("Los datos guardados en este iPhone se mantendrán, pero dejarán de sincronizarse con la nube hasta que vuelvas a iniciar sesión.")
         }
     }
 }
@@ -1584,16 +2351,19 @@ private struct MiPreferenciasYDatosSubvistaView: View {
                     .onChange(of: alertasSesiones) { _, activo in
                         if activo { GestorNotificaciones.solicitarPermiso() }
                     }
-                Toggle("Recordatorio si pasan 48 horas sin actividad", isOn: $alertasInactividad)
+                Toggle("Recordarme si paso 48 horas sin abrir la app", isOn: $alertasInactividad)
                     .tint(TemaSalud.primario)
                     .onChange(of: alertasInactividad) { _, _ in
                         GestorNotificaciones.reprogramarRecordatorioInactividad(context: context)
                     }
-                Toggle("Preferir Gmail al preparar correos", isOn: $preferirGmail)
+            }
+
+            Section("Correo y comunicación") {
+                Toggle("Usar Gmail para preparar correos", isOn: $preferirGmail)
                     .tint(TemaSalud.primario)
             }
 
-            Section("Respaldo y portabilidad") {
+            Section("Respaldo de datos") {
                 Button {
                     mostrarExportarRespaldo = true
                 } label: {
@@ -1638,12 +2408,15 @@ private struct MiPreferenciasYDatosSubvistaView: View {
 // MARK: - 9.9 Ayuda (Onboarding, Soporte y Privacidad Clara)
 
 private struct MiAyudaSubvistaView: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var cloudManager = SincroniaCloudManager.shared
+    @ObservedObject private var router = SincroniaNavegacionRouter.shared
     @State private var mostrarOnboarding = false
 
     private var versionTexto: String {
         let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.3"
         let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""
-        return build.isEmpty ? "Versión \(ver)" : "Versión \(ver) (\(build))"
+        return build.isEmpty ? ver : "\(ver) (\(build))"
     }
 
     var body: some View {
@@ -1652,14 +2425,49 @@ private struct MiAyudaSubvistaView: View {
                 Button {
                     mostrarOnboarding = true
                 } label: {
-                    Label("Abrir asistente de configuración inicial", systemImage: "wand.and.stars")
+                    Label("Ver primeros pasos", systemImage: "wand.and.stars")
+                }
+            }
+
+            Section("Revisar configuración") {
+                Button {
+                    dismiss()
+                    router.irAMiConsulta(.agendaOnline)
+                } label: {
+                    Label("Agenda online", systemImage: "globe")
+                }
+                Button {
+                    dismiss()
+                    router.irAMiConsulta(.pagosYBoletas)
+                } label: {
+                    Label("Pagos y boletas", systemImage: "building.columns")
+                }
+                Button {
+                    dismiss()
+                    router.irAMiConsulta(.calendarios)
+                } label: {
+                    Label("Calendarios conectados", systemImage: "calendar.badge.checkmark")
+                }
+                Button {
+                    dismiss()
+                    router.irAMiConsulta(.mensajesYRecordatorios)
+                } label: {
+                    Label("Mensajes y recordatorios", systemImage: "text.bubble")
+                }
+                if !cloudManager.estaAutenticado {
+                    Button {
+                        dismiss()
+                        router.irAMiConsulta(.cuentaYSincronizacion)
+                    } label: {
+                        Label("Conectar cuenta Sincronía", systemImage: "icloud")
+                    }
                 }
             }
 
             Section {
                 if let urlSoporte = URL(string: "https://www.appsincronia.cl/soporte#soporte") {
                     Link(destination: urlSoporte) {
-                        Label("Formulario de contacto en appsincronia.cl", systemImage: "safari")
+                        Label("Contactar a soporte", systemImage: "safari")
                     }
                 }
                 Text("Escríbenos desde nuestro sitio web y responderemos directamente a tu correo.")

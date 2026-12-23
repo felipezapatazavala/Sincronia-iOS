@@ -315,28 +315,36 @@ enum GeneradorBoletaSIIPDF {
                 drawString("TOTAL: $:", in: CGRect(x: boxX + 4, y: yFila2 + 2, width: rightBoxX - boxX - 8, height: 11), font: fontBold9, align: .right)
                 drawString(formatearPesos(datos.montoBruto), in: CGRect(x: rightBoxX + 4, y: yFila2 + 2, width: rightBoxWidth - 8, height: 11), font: fontBold9, align: .right)
             } else if esEBoletaAfecta {
-                let netoVal = Int(round(Double(datos.montoBruto) / 1.19))
-                let ivaVal = max(0, datos.montoBruto - netoVal)
+                let desgloseIVA = CalculadoraHonorarios.calcularDesglose(
+                    desdeBruto: datos.montoBruto,
+                    tipoDocumento: "eboleta_afecta",
+                    tipoRetencion: "sin_retencion",
+                    fecha: datos.fechaEmision
+                )
+                let netoVal = desgloseIVA.neto
+                let ivaVal = desgloseIVA.iva
                 let yFila1 = yTabla + tablaH
                 drawString("Monto Neto: $:", in: CGRect(x: boxX + 4, y: yFila1 + 2, width: rightBoxX - boxX - 8, height: 11), font: fontBold9, align: .right)
                 drawString(formatearPesos(netoVal), in: CGRect(x: rightBoxX + 4, y: yFila1 + 2, width: rightBoxWidth - 8, height: 11), font: fontRegular9, align: .right)
                 strokeLine(x1: boxX, y1: yFila1 + filaTotalH, x2: boxX + boxWidth, y2: yFila1 + filaTotalH, lineWidth: 0.5)
                 let yFila2 = yFila1 + filaTotalH
-                drawString("I.V.A. (19%): $:", in: CGRect(x: boxX + 4, y: yFila2 + 2, width: rightBoxX - boxX - 8, height: 11), font: fontBold9, align: .right)
+                drawString("I.V.A. (19 %): $:", in: CGRect(x: boxX + 4, y: yFila2 + 2, width: rightBoxX - boxX - 8, height: 11), font: fontBold9, align: .right)
                 drawString(formatearPesos(ivaVal), in: CGRect(x: rightBoxX + 4, y: yFila2 + 2, width: rightBoxWidth - 8, height: 11), font: fontRegular9, align: .right)
                 strokeLine(x1: boxX, y1: yFila2 + filaTotalH, x2: boxX + boxWidth, y2: yFila2 + filaTotalH, lineWidth: 0.5)
                 let yFila3 = yFila2 + filaTotalH
                 drawString("TOTAL: $:", in: CGRect(x: boxX + 4, y: yFila3 + 2, width: rightBoxX - boxX - 8, height: 11), font: fontBold9, align: .right)
                 drawString(formatearPesos(datos.montoBruto), in: CGRect(x: rightBoxX + 4, y: yFila3 + 2, width: rightBoxWidth - 8, height: 11), font: fontBold9, align: .right)
             } else if tieneRetencion {
-                // 3 filas: Total Honorarios, 15.25% Impuesto Retenido, Total Líquido
+                // 3 filas: Total Honorarios, tasa aplicable del año (ej. 15,25 % en 2026) Impuesto Retenido, Total Líquido
+                let tasaBps = CalculadoraHonorarios.tasaRetencionBasisPoints(para: datos.fechaEmision)
+                let tasaTexto = CalculadoraHonorarios.formatearTasaPorcentaje(tasaBps)
                 let yFila1 = yTabla + tablaH
                 drawString("Total Honorarios: $:", in: CGRect(x: boxX + 4, y: yFila1 + 2, width: rightBoxX - boxX - 8, height: 11), font: fontBold9, align: .right)
                 drawString(formatearPesos(datos.montoBruto), in: CGRect(x: rightBoxX + 4, y: yFila1 + 2, width: rightBoxWidth - 8, height: 11), font: fontRegular9, align: .right)
                 strokeLine(x1: boxX, y1: yFila1 + filaTotalH, x2: boxX + boxWidth, y2: yFila1 + filaTotalH, lineWidth: 0.5)
                 
                 let yFila2 = yFila1 + filaTotalH
-                drawString("15.25% Impuesto Retenido: $:", in: CGRect(x: boxX + 4, y: yFila2 + 2, width: rightBoxX - boxX - 8, height: 11), font: fontBold9, align: .right)
+                drawString("\(tasaTexto) Impuesto Retenido: $:", in: CGRect(x: boxX + 4, y: yFila2 + 2, width: rightBoxX - boxX - 8, height: 11), font: fontBold9, align: .right)
                 drawString(formatearPesos(datos.retencionSII), in: CGRect(x: rightBoxX + 4, y: yFila2 + 2, width: rightBoxWidth - 8, height: 11), font: fontRegular9, align: .right)
                 strokeLine(x1: boxX, y1: yFila2 + filaTotalH, x2: boxX + boxWidth, y2: yFila2 + filaTotalH, lineWidth: 0.5)
                 
@@ -522,13 +530,8 @@ struct CorreoBoletaPresenterModifier: ViewModifier {
                 }
             }
             .sheet(item: $shareFileItem) { item in
-                ShareSheetModal(items: [item.url]) { activityType in
-                    let canal = (activityType?.rawValue.localizedCaseInsensitiveContains("whatsapp") == true)
-                        ? "WhatsApp"
-                        : "Compartir / Correo"
-                    registrarEnvioEnContexto(pagoID: item.pagoID, canal: canal)
-                    onSent?()
-                }
+                // Abrir el menú compartir no confirma entrega al paciente; nunca marcamos documentoEnviado aquí.
+                ShareSheetModal(items: [item.url])
             }
             .alert("Enviar Boleta con PDF Adjunto", isPresented: $mostrarAvisoSinMail) {
                 if let url = correoSinMailItem?.archivoURL {
@@ -586,6 +589,7 @@ struct VisorBoletaModalItem: Identifiable {
             pago: pago,
             paciente: paciente,
             modalidad: modalidad ?? "Atención profesional",
+            fechaServicio: fechaReferencia,
             estadoEnvioCorreo: estadoEnvioCorreo,
             correoExitoso: correoExitoso
         )
@@ -598,6 +602,7 @@ struct VisorBoletaModalItem: Identifiable {
         pago: Pago,
         paciente: Paciente?,
         modalidad: String,
+        fechaServicio: Date? = nil,
         estadoEnvioCorreo: String? = nil,
         correoExitoso: Bool = true
     ) -> VisorBoletaModalItem {
@@ -608,7 +613,8 @@ struct VisorBoletaModalItem: Identifiable {
                 paciente: pac,
                 receptor: pac.receptorFiscal,
                 modalidad: modalidad,
-                archivoURL: urlPDF
+                archivoURL: urlPDF,
+                fechaSesion: fechaServicio
             )
         } else {
             datosCorreo = nil
@@ -660,15 +666,18 @@ struct VisorBoletaSIIView: View {
             }
             .safeAreaInset(edge: .bottom) {
                 if let correo = datosCorreo, !correo.destinatario.isEmpty {
-                    VStack(spacing: 6) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Destinatario: \(correo.destinatario)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
                         Button {
                             solicitudCorreo = correo
                         } label: {
                             HStack(spacing: 8) {
                                 Image(systemName: correoEnviadoManual ? "checkmark.circle.fill" : "paperplane.fill")
-                                Text(correoEnviadoManual ? "¡Correo Enviado! Volver a Enviar PDF" : "Enviar con PDF Adjunto a \(correo.destinatario)")
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
+                                Text(correoEnviadoManual ? "¡Correo enviado! Volver a enviar PDF" : "Enviar por correo")
                             }
                             .font(.subheadline.bold())
                             .frame(maxWidth: .infinity)
@@ -687,19 +696,10 @@ struct VisorBoletaSIIView: View {
                 correoEnviadoManual = true
             })
             .sheet(item: $compartirModalURL) { item in
-                ShareSheetModal(items: [item.url]) { activityType in
-                    guard let targetID = item.pagoID ?? pagoID else { return }
-                    let canal = (activityType?.rawValue.localizedCaseInsensitiveContains("whatsapp") == true)
-                        ? "WhatsApp"
-                        : "Compartir / Correo"
-                    let descriptor = FetchDescriptor<Pago>(predicate: #Predicate { $0.id == targetID })
-                    if let pago = try? context.fetch(descriptor).first {
-                        pago.registrarEnvioDocumento(canal: canal)
-                        try? context.save()
-                    }
-                }
+                // Abrir la hoja para compartir o copiar no confirma la entrega real al destinatario.
+                ShareSheetModal(items: [item.url])
             }
-            .navigationTitle("Boleta SII N° \(folio)")
+            .navigationTitle("Boleta SII N° \(String(folio))")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -709,7 +709,7 @@ struct VisorBoletaSIIView: View {
                     Button {
                         compartirModalURL = ShareFileItem(pagoID: pagoID, url: urlPDF)
                     } label: {
-                        Label("Compartir / Enviar", systemImage: "square.and.arrow.up")
+                        Label("Compartir boleta", systemImage: "square.and.arrow.up")
                             .font(.subheadline.bold())
                     }
                 }

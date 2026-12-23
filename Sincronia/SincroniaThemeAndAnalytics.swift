@@ -101,6 +101,8 @@ struct ResumenAnaliticaClinica {
     let sesionesInasistencia: Int
     let sesionesCanceladas: Int
     let citasPasadasSinCerrar: Int
+    let minutosRealizados: Int
+    let minutosAgendados: Int
     let horasRealizadas: Double
     let horasAgendadas: Double
     let horasDisponiblesHastaHoy: Double
@@ -138,9 +140,27 @@ enum AnaliticaClinicaCalculator {
         return String(format: "%.1f", redondeado).replacingOccurrences(of: ".", with: ",")
     }
 
+    static func formatearDuracionMinutos(_ minutos: Int) -> String {
+        let limpio = max(0, minutos)
+        if limpio < 60 {
+            return "\(limpio) min"
+        }
+        let horas = limpio / 60
+        let resto = limpio % 60
+        if resto == 0 {
+            return "\(horas) h"
+        }
+        return "\(horas) h \(resto) min"
+    }
+
     static func formatearPorcentaje(_ pct: Double) -> String {
         let clamped = max(0.0, pct)
-        return String(format: "%.1f", clamped).replacingOccurrences(of: ".", with: ",") + "%"
+        let redondeado1 = (clamped * 10.0).rounded() / 10.0
+        let entero = redondeado1.rounded()
+        if abs(redondeado1 - entero) < 0.05 {
+            return "\(Int(entero)) %"
+        }
+        return String(format: "%.1f", redondeado1).replacingOccurrences(of: ".", with: ",") + " %"
     }
 
     static func parsearHoraAMinutos(_ hhmm: String) -> Int? {
@@ -204,8 +224,10 @@ enum AnaliticaClinicaCalculator {
         let canceladas = citasPeriodo.filter { $0.estado == .cancelada }
         let pasadasSinCerrar = citasPeriodo.filter { SincroniaReglasSesion.esPasadaSinConfirmar($0, ahora: ahora) }.count
 
-        let horasRealizadas = Double(realizadas.reduce(0) { $0 + max(0, $1.duracion) }) / 60.0
-        let horasAgendadas = Double(agendadas.reduce(0) { $0 + max(0, $1.duracion) }) / 60.0
+        let minutosRealizados = realizadas.reduce(0) { $0 + max(0, $1.duracion) }
+        let minutosAgendados = agendadas.reduce(0) { $0 + max(0, $1.duracion) }
+        let horasRealizadas = Double(minutosRealizados) / 60.0
+        let horasAgendadas = Double(minutosAgendados) / 60.0
 
         let cerradasCount = realizadas.count + inasistencias.count + canceladas.count
         let tasaCancelacionPct = cerradasCount > 0
@@ -348,12 +370,14 @@ enum AnaliticaClinicaCalculator {
             valorProducidoRealizadas += (s.totalPagado + s.saldoPendiente)
         }
         let promedioBruto = realizadas.isEmpty ? 0 : valorProducidoRealizadas / realizadas.count
+        let fechaRefPromedio = min(ahora, finExclusivoPeriodo.addingTimeInterval(-1))
         let promedioLiquido = realizadas.isEmpty
             ? 0
             : CalculadoraHonorarios.calcularDesglose(
                 desdeBruto: promedioBruto,
                 tipoDocumento: PerfilStorage.regimenActivo.tipoDocumentoAPI,
-                tipoRetencion: PerfilStorage.regimenActivo.tipoRetencionAPI
+                tipoRetencion: PerfilStorage.regimenActivo.tipoRetencionAPI,
+                fecha: fechaRefPromedio
             ).liquido
 
         // Clasificación financiera estricta:
@@ -444,6 +468,8 @@ enum AnaliticaClinicaCalculator {
             sesionesInasistencia: inasistencias.count,
             sesionesCanceladas: canceladas.count,
             citasPasadasSinCerrar: pasadasSinCerrar,
+            minutosRealizados: minutosRealizados,
+            minutosAgendados: minutosAgendados,
             horasRealizadas: horasRealizadas,
             horasAgendadas: horasAgendadas,
             horasDisponiblesHastaHoy: horasDispHastaHoy,
@@ -490,6 +516,8 @@ struct SincroniaPillBadge: View {
     var color: Color = TemaSalud.primario
     var rellenoSolido: Bool = false
 
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
         HStack(spacing: 5) {
             if let icono {
@@ -502,7 +530,7 @@ struct SincroniaPillBadge: View {
         .foregroundStyle(rellenoSolido ? Color.white : color)
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
-        .background(rellenoSolido ? color : color.opacity(0.14))
+        .background(rellenoSolido ? color : color.opacity(colorScheme == .dark ? 0.22 : 0.14))
         .clipShape(Capsule())
         .lineLimit(2)
         .minimumScaleFactor(0.85)
@@ -520,5 +548,187 @@ struct SincroniaSeccionCard<Content: View>: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(TemaSalud.tarjeta)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+}
+
+struct SincroniaBrandMark: View {
+    var mostrarTitulo: Bool = true
+    var size: CGFloat = 24
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image("AppIcon-Master")
+                .resizable()
+                .scaledToFill()
+                .frame(width: size, height: size)
+                .clipShape(RoundedRectangle(cornerRadius: max(5, size * 0.24), style: .continuous))
+                .accessibilityHidden(true)
+
+            if mostrarTitulo {
+                Text("Sincronía")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(TemaSalud.primario)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Sincronía")
+    }
+}
+
+// MARK: - Enlace de Cabecera y Filas Unificadas (A2 / A3 / A4)
+
+struct SincroniaEnlaceTarjetaLabel: View {
+    let titulo: String
+
+    var body: some View {
+        Text(titulo)
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(TemaSalud.primario)
+            .multilineTextAlignment(.trailing)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .frame(minHeight: 44, alignment: .trailing)
+            .contentShape(Rectangle())
+    }
+}
+
+struct SincroniaFilaContactoAccion: View {
+    let titulo: String
+    let valor: String
+    let icono: String
+    var colorIcono: Color = TemaSalud.primario
+    let accion: () -> Void
+
+    var body: some View {
+        Button(action: accion) {
+            HStack(spacing: 8) {
+                Image(systemName: icono)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(colorIcono)
+                    .frame(width: 24, height: 24, alignment: .center)
+                    .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(titulo)
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(.primary)
+                        .multilineTextAlignment(.leading)
+
+                    Text(valor)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+            .padding(.vertical, 6)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: - Sistema Único de Botones Sincronía (§04)
+
+struct SincroniaPrimaryButtonStyle: ButtonStyle {
+    var color: Color = TemaSalud.primarioFondo
+    var minHeight: CGFloat = 50
+    var cornerRadius: CGFloat = 15
+    var compacto: Bool = false
+
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(compacto ? .subheadline.weight(.semibold) : .headline.weight(.semibold))
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity, minHeight: minHeight)
+            .padding(.horizontal, compacto ? 12 : 16)
+            .background(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(isEnabled ? color : color.opacity(0.45))
+            )
+            .foregroundStyle(Color.white)
+            .opacity(configuration.isPressed ? 0.86 : 1.0)
+            .scaleEffect(configuration.isPressed ? 0.99 : 1.0)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+    }
+}
+
+struct SincroniaSecondaryButtonStyle: ButtonStyle {
+    var color: Color = TemaSalud.primario
+    var minHeight: CGFloat = 50
+    var cornerRadius: CGFloat = 15
+    var compacto: Bool = false
+
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(compacto ? .subheadline.weight(.semibold) : .headline.weight(.semibold))
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity, minHeight: minHeight)
+            .padding(.horizontal, compacto ? 12 : 16)
+            .background(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(color.opacity(configuration.isPressed ? 0.18 : 0.11))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(color.opacity(isEnabled ? 0.28 : 0.14), lineWidth: 1)
+            )
+            .foregroundStyle(isEnabled ? color : color.opacity(0.45))
+            .opacity(configuration.isPressed ? 0.9 : 1.0)
+            .scaleEffect(configuration.isPressed ? 0.99 : 1.0)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+    }
+}
+
+struct SincroniaDestructiveButtonStyle: ButtonStyle {
+    var minHeight: CGFloat = 48
+    var cornerRadius: CGFloat = 14
+
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline.weight(.semibold))
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity, minHeight: minHeight)
+            .padding(.horizontal, 16)
+            .background(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(TemaSalud.alerta.opacity(configuration.isPressed ? 0.18 : 0.10))
+            )
+            .foregroundStyle(isEnabled ? TemaSalud.alerta : TemaSalud.alerta.opacity(0.45))
+            .opacity(configuration.isPressed ? 0.9 : 1.0)
+            .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+    }
+}
+
+struct SincroniaInlineChipButtonStyle: ButtonStyle {
+    var color: Color = TemaSalud.primario
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline.weight(.semibold))
+            .padding(.horizontal, 12)
+            .frame(minWidth: 44, minHeight: 44)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(color.opacity(configuration.isPressed ? 0.20 : 0.12))
+            )
+            .foregroundStyle(color)
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }

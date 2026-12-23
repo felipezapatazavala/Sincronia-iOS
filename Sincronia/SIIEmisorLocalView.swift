@@ -93,6 +93,12 @@ struct DatosEmisionSIILocal: Identifiable, Sendable {
     let monto: Int
     let modalidad: String
     let nombrePaciente: String
+    var tipoDocumentoAPI: String = "bhe"
+    var tipoRetencionAPI: String = "emisor"
+
+    var esEBoleta: Bool {
+        tipoDocumentoAPI == "eboleta_exenta" || tipoDocumentoAPI == "eboleta_afecta"
+    }
     
     var rutEmisorSinFormato: (cuerpo: String, dv: String) {
         let limpio = rutEmisor.uppercased().filter { "0123456789K".contains($0) }
@@ -123,7 +129,7 @@ enum PasoEmisionSII: Int, CaseIterable, Identifiable {
         switch self {
         case .conectando: return "Conectando al portal del SII"
         case .autenticacion: return "Autenticación segura con Clave Tributaria"
-        case .seleccionRetencion: return "Selección de régimen (Emisor retiene PPM)"
+        case .seleccionRetencion: return "Selección de régimen tributario"
         case .cargandoReceptor: return "Carga de datos del paciente y honorarios"
         case .confirmandoBorrador: return "Revisión y confirmación de borrador"
         case .descargandoPDF: return "Emisión oficial y descarga del PDF del SII"
@@ -160,6 +166,16 @@ final class SIIAutomatorController: NSObject, ObservableObject, WKNavigationDele
     let datos: DatosEmisionSIILocal
     var webView: WKWebView!
     private var temporizadorMonitor: Timer?
+    private var intentosRescatePortal: Int = 0
+    private var ultimoIntentoLoginFecha: Date = .distantPast
+    private var yaPausoPorIntervencionManual: Bool = false
+
+    static let urlPortalHonorariosSII = "https://www.sii.cl/servicios_online/1040-1287.html"
+    static let urlPortalEBoletaSII = "https://eboleta.sii.cl/"
+
+    private var urlInicialPortalSII: String {
+        datos.esEBoleta ? Self.urlPortalEBoletaSII : Self.urlPortalHonorariosSII
+    }
     
     init(datos: DatosEmisionSIILocal) {
         self.datos = datos
@@ -182,10 +198,13 @@ final class SIIAutomatorController: NSObject, ObservableObject, WKNavigationDele
     
     // Portal oficial legítimo en www.sii.cl (no bloqueado por F5 WAF)
     func irABoletasHonorarios() {
+        yaPausoPorIntervencionManual = false
         pasoActual = .conectando
-        mensajeEstado = "Conectando al portal oficial del SII..."
+        mensajeEstado = datos.esEBoleta
+            ? "Conectando al portal e-Boleta del SII..."
+            : "Conectando al portal de Boletas de Honorarios SII..."
         progreso = 0.18
-        if let url = URL(string: "https://www.sii.cl/servicios_online/1039-1180.html") {
+        if let url = URL(string: urlInicialPortalSII) {
             var request = URLRequest(url: url)
             request.timeoutInterval = 30
             webView.load(request)
@@ -237,84 +256,137 @@ final class SIIAutomatorController: NSObject, ObservableObject, WKNavigationDele
     // MARK: - Detección y Rescate Inteligente de Pantalla
     private func analizarURLYActualizarPaso(_ url: String) {
         let lower = url.lowercased()
-        
-        // 1. Rescate ante Desvío a Facturación / Verificación de Actividad (1ra Categoría)
-        if lower.contains("verificacion") || lower.contains("factura") || lower.contains("dte_verificacion") || lower.contains("actividad") || lower.contains("1025-") {
+
+        // 1. Rescate ante Desvío a Facturación cuando estamos emitiendo BHE (2ª Categoría)
+        if !datos.esEBoleta && (lower.contains("verificacion") || lower.contains("factura") || lower.contains("dte_verificacion") || lower.contains("actividad") || lower.contains("1025-") || lower.contains("1039-1180")) {
             mensajeEstado = "Reubicando al portal de Boletas de Honorarios..."
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
                 self?.irABoletasHonorarios()
             }
             return
         }
-        
-        // 2. Pantalla de Autenticación Zeus
-        if lower.contains("autent") || lower.contains("login") || lower.contains("aa_ident_usr") || lower.contains("cgi_autent") {
+
+        // 2. Pantalla de Autenticación SII (zeusr / aut2000)
+        if lower.contains("autent") || lower.contains("login") || lower.contains("aa_ident_usr") || lower.contains("cgi_autent") || lower.contains("ingresorutclave") {
             pasoActual = .autenticacion
-            mensajeEstado = "Iniciando sesión automáticamente con Clave Tributaria..."
+            mensajeEstado = datos.claveTributaria.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ? "Ingresa tu Clave Tributaria en 'Ver SII' para continuar."
+                : "Iniciando sesión con Clave Tributaria..."
             progreso = 0.28
         }
     }
-    
+
     // MARK: - Motor de Ejecución Autónomo (Piloto Automático)
     func inspeccionarYEjecutarPasoActual() {
         guard pilotoActivo, pasoActual != .completado else { return }
-        
-        // Verificación de rescate contra bloqueo F5 WAF ("The requested URL was rejected")
-        webView.evaluateJavaScript("document.body ? document.body.innerText : ''") { [weak self] res, _ in
+
+        let jsDiagnostico = """
+        (function() {
+            var text = (document.body ? document.body.innerText : '').toLowerCase();
+            if (text.includes('the requested url was rejected')) return 'waf_rejected';
+            if (text.includes('no se encontró la página') || text.includes('no se encontro la pagina') || text.includes('página solicitada ya no exista') || text.includes('pagina solicitada ya no exista')) return 'page_404';
+            if (text.includes('clave incorrecta') || text.includes('rut o clave no') || text.includes('clave bloqueada')) return 'auth_error';
+            if (text.includes('no soy un robot') || text.includes('código de seguridad') || text.includes('codigo de seguridad') || text.includes('validación captcha') || document.querySelector('iframe[src*="recaptcha" i], iframe[src*="turnstile" i], .g-recaptcha, .h-captcha')) return 'captcha';
+            return 'ok';
+        })();
+        """
+
+        webView.evaluateJavaScript(jsDiagnostico) { [weak self] res, _ in
             guard let self = self else { return }
-            if let bodyText = res as? String, bodyText.contains("The requested URL was rejected") {
-                self.mensajeEstado = "Reconectando con portal oficial del SII..."
-                self.irABoletasHonorarios()
+            let diag = res as? String ?? "ok"
+            switch diag {
+            case "waf_rejected", "page_404":
+                if self.intentosRescatePortal < 2 {
+                    self.intentosRescatePortal += 1
+                    self.mensajeEstado = "Portal SII anterior no disponible; abriendo enlace vigente..."
+                    self.irABoletasHonorarios()
+                } else {
+                    self.pilotoActivo = false
+                    self.yaPausoPorIntervencionManual = true
+                    self.mensajeEstado = "El SII mostró 'Página no encontrada'. Toca 'Ver SII' para continuar manualmente."
+                }
                 return
+            case "auth_error":
+                self.pilotoActivo = false
+                self.yaPausoPorIntervencionManual = true
+                self.pasoActual = .autenticacion
+                self.mensajeEstado = "El SII rechazó el RUT o la Clave Tributaria. Revísala en Mi consulta o en 'Ver SII'."
+                return
+            case "captcha":
+                self.pilotoActivo = false
+                self.yaPausoPorIntervencionManual = true
+                self.mensajeEstado = "El SII solicita verificación de seguridad. Toca 'Ver SII' para completarla."
+                return
+            default:
+                break
             }
+
+            self.continuarSegunURLActual()
         }
-        
+    }
+
+    private func continuarSegunURLActual() {
         let url = webView.url?.absoluteString.lowercased() ?? ""
-        
-        // A. Caso Pantalla de Login: Inyectar credenciales y enviar
-        if url.contains("autent") || url.contains("login") || url.contains("aa_ident_usr") {
+
+        // A. Pantalla de Login
+        if url.contains("autent") || url.contains("login") || url.contains("aa_ident_usr") || url.contains("ingresorutclave") || url.contains("aut2000") {
             ejecutarLoginAutonomo()
             return
         }
-        
-        // B. Caso Portal Servicios Online (1039-1180 o similar): Navegación jerárquica hasta "Por contribuyente"
-        if url.contains("1039-1180") || url.contains("boletas_honorarios") || url.contains("servicios_online") {
+
+        // B. Portal Servicios Online BHE (1040-1287 / 1040-)
+        if url.contains("1040-1287") || url.contains("1040-") || url.contains("servicios_online") {
             ejecutarNavegacionPortalBHE()
             return
         }
-        
-        // C. Motor Inspector en DOM para el asistente de BHE
+
+        // C. Motor Inspector en DOM para loa.sii.cl / eboleta.sii.cl
         ejecutarInspectorDOMAutonomo()
     }
-    
+
     private func ejecutarLoginAutonomo() {
+        guard !datos.claveTributaria.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            pilotoActivo = false
+            yaPausoPorIntervencionManual = true
+            pasoActual = .autenticacion
+            mensajeEstado = "Ingresa tu Clave Tributaria en 'Ver SII' para autenticarte."
+            return
+        }
+        guard Date().timeIntervalSince(ultimoIntentoLoginFecha) >= 4.0 else { return }
+
         let (cuerpo, dv) = datos.rutEmisorSinFormato
+        let rutConGuion = cuerpo.isEmpty ? "" : "\(Int(cuerpo).map(String.init) ?? cuerpo)-\(dv)"
+        let claveEscapada = datos.claveTributaria
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "'", with: "\\'")
+        let portalFallback = urlInicialPortalSII
         let jsLogin = """
         (function() {
+            var rutCntr = document.getElementById('rutcntr') || document.querySelector('input[name="rutcntr"]');
             var rutInput = document.getElementById('rut') || document.querySelector('input[name="rut"]');
             var dvInput = document.getElementById('dv') || document.querySelector('input[name="dv"]');
             var claveInput = document.getElementById('clave') || document.querySelector('input[name="clave"]') || document.querySelector('input[type="password"]');
             var refInput = document.getElementById('referencia') || document.querySelector('input[name="referencia"]');
-            
-            // Redirigir al portal oficial de BHE tras iniciar sesión
-            if (refInput) {
-                refInput.value = 'https://www.sii.cl/servicios_online/1039-1180.html';
+
+            if (refInput && (!refInput.value || refInput.value.includes('1039-1180'))) {
+                refInput.value = '\(portalFallback)';
             }
-            
-            if (rutInput && claveInput) {
-                rutInput.value = '\(cuerpo)';
-                if (dvInput) dvInput.value = '\(dv)';
-                claveInput.value = '\(datos.claveTributaria)';
-                
-                rutInput.dispatchEvent(new Event('input', { bubbles: true }));
-                rutInput.dispatchEvent(new Event('change', { bubbles: true }));
-                if (dvInput) {
+
+            var targetRutEl = (rutCntr && rutCntr.type !== 'hidden') ? rutCntr : ((rutInput && rutInput.type !== 'hidden') ? rutInput : null);
+            if (targetRutEl && claveInput) {
+                targetRutEl.value = (targetRutEl === rutCntr) ? '\(rutConGuion)' : '\(cuerpo)';
+                if (targetRutEl !== rutCntr && dvInput && dvInput.type !== 'hidden') dvInput.value = '\(dv)';
+                claveInput.value = '\(claveEscapada)';
+
+                targetRutEl.dispatchEvent(new Event('input', { bubbles: true }));
+                targetRutEl.dispatchEvent(new Event('change', { bubbles: true }));
+                if (targetRutEl !== rutCntr && dvInput) {
                     dvInput.dispatchEvent(new Event('input', { bubbles: true }));
                     dvInput.dispatchEvent(new Event('change', { bubbles: true }));
                 }
                 claveInput.dispatchEvent(new Event('input', { bubbles: true }));
                 claveInput.dispatchEvent(new Event('change', { bubbles: true }));
-                
+
                 var btn = document.getElementById('bt_ingresar') || document.querySelector('button[type="submit"]') || document.querySelector('input[type="submit"]');
                 if (btn) {
                     setTimeout(function() { btn.click(); }, 350);
@@ -326,75 +398,81 @@ final class SIIAutomatorController: NSObject, ObservableObject, WKNavigationDele
         """
         webView.evaluateJavaScript(jsLogin) { [weak self] res, _ in
             if let ok = res as? Bool, ok {
+                self?.ultimoIntentoLoginFecha = Date()
                 self?.pasoActual = .autenticacion
                 self?.mensajeEstado = "Credenciales ingresadas. Accediendo al SII..."
                 self?.progreso = 0.32
             }
         }
     }
-    
-    // Navegación jerárquica estricta en el portal 1039-1180 para evitar bucles de acordeón
+
+    // Navegación jerárquica acotada al contenido principal de 1040-1287.html
     private func ejecutarNavegacionPortalBHE() {
+        let fallbackURL = Self.urlPortalHonorariosSII
         let jsNavegar = """
         (function() {
-            // Rescate F5
-            if (document.body && document.body.innerText.includes('The requested URL was rejected')) {
-                window.location.href = 'https://www.sii.cl/servicios_online/1039-1180.html';
-                return 'rescate_f5';
-            }
-            
-            var allElements = document.querySelectorAll('a, button, span, li, h3, h4');
-            
-            // 1. Prioridad Máxima: Enlace final directo "Por contribuyente" o URL a pe_ing_bhe
-            for (var i = 0; i < allElements.length; i++) {
-                var el = allElements[i];
+            var root = document.getElementById('contenido') || document;
+            var allLinks = root.querySelectorAll('a, button');
+
+            // 1. Prioridad Máxima: Enlace directo "Por contribuyente" (TMBECN_ValidaTimbrajeContrib?modo=1 o pe_ing_bhe)
+            for (var i = 0; i < allLinks.length; i++) {
+                var el = allLinks[i];
                 var href = (el.getAttribute('href') || '').toLowerCase();
                 var txt = (el.innerText || '').toLowerCase().trim();
-                
-                if (href.includes('pe_ing_bhe') || (txt.includes('por contribuyente') && txt.length < 50)) {
+                if (href.includes('tmbecn_validatimbrajecontrib') && href.includes('modo=1')) {
+                    el.removeAttribute('target');
+                    el.click();
+                    return 'clic_por_contribuyente';
+                }
+                if (href.includes('pe_ing_bhe') || (txt === 'por contribuyente')) {
+                    el.removeAttribute('target');
                     el.click();
                     return 'clic_por_contribuyente';
                 }
             }
-            
-            // 2. Prioridad Media: Submenú "Emitir boleta de honorarios electrónica" (pero no el acordeón general "Emisor")
-            for (var j = 0; j < allElements.length; j++) {
-                var el = allElements[j];
-                var txt = (el.innerText || '').toLowerCase().trim();
-                if (txt.includes('emitir boleta') && !txt.includes('emisor') && txt.length < 60) {
-                    el.click();
+
+            // 2. Prioridad Media: Abrir acordeón #collapseOne / "Emitir boleta de honorarios electrónica" si sigue cerrado
+            var collapseOne = document.getElementById('collapseOne');
+            if (collapseOne && !collapseOne.classList.contains('in')) {
+                var trigger = document.querySelector('a[href="#collapseOne"]');
+                if (trigger) {
+                    trigger.click();
                     return 'clic_emitir_boleta';
                 }
             }
-            
-            // 3. Prioridad Base: Acordeón general "Emisor de boleta de honorarios" (solo abrir si está cerrado)
-            for (var k = 0; k < allElements.length; k++) {
-                var el = allElements[k];
-                var txt = (el.innerText || '').toLowerCase().trim();
-                if (txt.includes('emisor de boleta') && txt.length < 50) {
-                    var ariaExp = el.getAttribute('aria-expanded');
-                    if (ariaExp === 'true' || el.classList.contains('active')) {
-                        // Ya está abierto, no hacer clic para no cerrarlo
-                        continue;
+
+            for (var j = 0; j < allLinks.length; j++) {
+                var el2 = allLinks[j];
+                var txt2 = (el2.innerText || '').toLowerCase().trim();
+                if (txt2.includes('emitir boleta de honorarios') && txt2.length < 60) {
+                    var href2 = (el2.getAttribute('href') || '');
+                    if (href2.startsWith('#')) {
+                        var targetPanel = document.querySelector(href2);
+                        if (targetPanel && targetPanel.classList.contains('in')) continue;
                     }
-                    el.click();
-                    return 'clic_abrir_acordeon';
+                    el2.click();
+                    return 'clic_emitir_boleta';
                 }
             }
-            
+
+            if (window.location.href.toLowerCase().includes('1039-1180')) {
+                window.location.href = '\(fallbackURL)';
+                return 'rescate_url';
+            }
+
             return 'esperando';
         })();
         """
         webView.evaluateJavaScript(jsNavegar) { [weak self] res, _ in
             guard let self = self, let accion = res as? String else { return }
             if accion == "clic_por_contribuyente" {
-                self.pasoActual = .seleccionRetencion
+                self.pasoActual = .conectando
                 self.mensajeEstado = "Ingresando a Emisión por Contribuyente..."
-                self.progreso = 0.48
-            } else if accion == "clic_emitir_boleta" || accion == "clic_abrir_acordeon" {
-                self.pasoActual = .seleccionRetencion
-                self.mensajeEstado = "Navegando a formulario de emisión..."
-                self.progreso = 0.38
+                self.progreso = 0.40
+            } else if accion == "clic_emitir_boleta" {
+                self.pasoActual = .conectando
+                self.mensajeEstado = "Abriendo opciones de emisión BHE..."
+                self.progreso = 0.34
             }
         }
     }
@@ -409,6 +487,7 @@ final class SIIAutomatorController: NSObject, ObservableObject, WKNavigationDele
             .replacingOccurrences(of: "\n", with: " ")
         let monto = datos.monto
         
+        let tipoRet = datos.tipoRetencionAPI
         let jsInspector = """
         (function() {
             var docs = [document];
@@ -506,7 +585,8 @@ final class SIIAutomatorController: NSObject, ObservableObject, WKNavigationDele
                 }
             }
             
-            // 4. ¿Estamos en la selección de retención (Emisor retiene PPM)?
+            // 4. ¿Estamos en la selección de retención?
+            var tipoRetencion = '\(tipoRet)';
             for (var d = 0; d < docs.length; d++) {
                 var doc = docs[d];
                 var radios = doc.querySelectorAll('input[type="radio"]');
@@ -517,8 +597,17 @@ final class SIIAutomatorController: NSObject, ObservableObject, WKNavigationDele
                         var val = (rd.value || '').toLowerCase();
                         var id = (rd.id || '').toLowerCase();
                         var name = (rd.name || '').toLowerCase();
-                        var pTxt = (rd.parentElement ? rd.parentElement.innerText : '').toLowerCase();
-                        if (val === '2' || id.indexOf('emisor') !== -1 || name.indexOf('emisor') !== -1 || pTxt.indexOf('emisor') !== -1 || pTxt.indexOf('retenida por el emisor') !== -1) {
+                        var lblEl = rd.closest ? rd.closest('label, tr, td') : null;
+                        var pTxt = ((lblEl ? lblEl.innerText : '') || (rd.parentElement ? rd.parentElement.innerText : '')).toLowerCase();
+                        var coincide = false;
+                        if (tipoRetencion === 'sin_retencion') {
+                            coincide = pTxt.includes('sin retenci') || pTxt.includes('no retiene') || pTxt.includes('sociedad de profesionales');
+                        } else if (tipoRetencion === 'receptor') {
+                            coincide = val === '1' || id.includes('receptor') || name.includes('receptor') || pTxt.includes('receptor') || pTxt.includes('tercero');
+                        } else {
+                            coincide = val === '2' || id.includes('emisor') || name.includes('emisor') || pTxt.includes('emisor') || pTxt.includes('retenida por el emisor');
+                        }
+                        if (coincide) {
                             rd.checked = true;
                             rd.dispatchEvent(new Event('click', { bubbles: true }));
                             rd.dispatchEvent(new Event('input', { bubbles: true }));
@@ -543,6 +632,20 @@ final class SIIAutomatorController: NSObject, ObservableObject, WKNavigationDele
                     }
                 }
             }
+
+            // 5. Avisos intermedios en loa.sii.cl antes del formulario o radios
+            for (var d = 0; d < docs.length; d++) {
+                var doc = docs[d];
+                var soloContBtns = doc.querySelectorAll('input[type="submit"], button, input[type="button"]');
+                for (var b2 = 0; b2 < soloContBtns.length; b2++) {
+                    var btn2 = soloContBtns[b2];
+                    var txt2 = (btn2.value || btn2.innerText || '').toLowerCase().trim();
+                    if (txt2 === 'continuar' || txt2 === 'aceptar') {
+                        btn2.click();
+                        return { accion: 'avanzando_aviso' };
+                    }
+                }
+            }
             
             return { accion: 'esperando' };
         })();
@@ -551,9 +654,11 @@ final class SIIAutomatorController: NSObject, ObservableObject, WKNavigationDele
             guard let self = self, let dict = res as? [String: Any], let accion = dict["accion"] as? String else { return }
             
             switch accion {
+            case "avanzando_aviso":
+                self.mensajeEstado = "Avanzando en el portal SII..."
             case "seleccion_retencion":
                 self.pasoActual = .seleccionRetencion
-                self.mensajeEstado = "Régimen de retención seleccionado (Emisor PPM). Avanzando..."
+                self.mensajeEstado = "Régimen tributario seleccionado. Avanzando..."
                 self.progreso = 0.50
             case "llenando_receptor":
                 self.pasoActual = .cargandoReceptor
@@ -773,7 +878,7 @@ struct EmisionBoletaSIILocalModal: View {
                     MailComposerModalView(
                         destinatario: datos.correoReceptor,
                         cc: PerfilStorage.correo,
-                        asunto: "Boleta de Honorarios Oficial N° \(controller.folioDetectado ?? 1) - \(datos.nombrePaciente)",
+                        asunto: "Tu boleta",
                         cuerpo: generarCuerpoCorreoBoleta(folio: controller.folioDetectado ?? 1),
                         archivoURL: controller.pdfOficialURL
                     ) { resultado in
@@ -863,8 +968,8 @@ struct EmisionBoletaSIILocalModal: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Text("$\(datos.monto)")
-                    .font(.subheadline.bold())
+                Text(SincroniaFormato.pesos(datos.monto))
+                    .font(.subheadline.bold().monospacedDigit())
                     .foregroundStyle(TemaSalud.primario)
             }
             
@@ -965,7 +1070,7 @@ struct EmisionBoletaSIILocalModal: View {
                     .buttonStyle(.bordered)
                     .font(.caption2)
                     
-                    Button("📋 Monto: $\(datos.monto)") {
+                    Button("📋 Monto: \(SincroniaFormato.pesos(datos.monto))") {
                         copiarAlPortapapeles("\(datos.monto)", mensaje: "✓ Monto copiado")
                     }
                     .buttonStyle(.bordered)
@@ -1024,8 +1129,8 @@ struct EmisionBoletaSIILocalModal: View {
             }
             
             // Botón 2: Compartir por WhatsApp / Guardar Archivo
-            ShareLink(item: pdfURL, subject: Text("Boleta de Honorarios N° \(controller.folioDetectado ?? 1) - \(datos.nombrePaciente)")) {
-                Label("Compartir por WhatsApp / Otras Apps", systemImage: "square.and.arrow.up")
+            ShareLink(item: pdfURL, subject: Text("Tu boleta")) {
+                Label("Compartir boleta", systemImage: "square.and.arrow.up")
                     .font(.subheadline.bold())
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
@@ -1055,28 +1160,28 @@ struct EmisionBoletaSIILocalModal: View {
     }
     
     private func generarCuerpoCorreoBoleta(folio: Int) -> String {
-        let nombreProf = PerfilStorage.nombre.isEmpty ? "Profesional de la Salud" : PerfilStorage.nombre
-        let rutProf = PerfilStorage.rutBanco
+        let prof = PerfilStorage.nombre.trimmingCharacters(in: .whitespacesAndNewlines)
+        let profMostrar = prof.isEmpty ? "Tu profesional" : prof
         let receptor = datos.nombreReceptor.isEmpty ? datos.nombrePaciente : datos.nombreReceptor
-        
+        let saludo = receptor.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? "Hola."
+            : "Hola, \(receptor)."
+        let intro = datos.nombreReceptor != datos.nombrePaciente && !datos.nombreReceptor.isEmpty
+            ? "Te envío la boleta correspondiente a la atención."
+            : "Te envío la boleta de tu sesión."
+        let pie = (UserDefaults.standard.object(forKey: "incluir_pie_sincronia_mensajes") as? Bool ?? true)
+            ? "\nEnviado desde Sincronía"
+            : ""
+
         return """
-        Estimado(a) \(receptor),
-        
-        Junto con saludar, te compartimos tu Boleta de Honorarios Electrónica Oficial N° \(folio) emitida ante el Servicio de Impuestos Internos (SII), correspondiente a la atención de salud de \(datos.nombrePaciente).
-        
-        Adjunto encontrarás el documento oficial en formato PDF, válido para reembolso en Isapre, Fonasa o Seguro Complementario de Salud.
-        
-        --- DETALLE DEL DOCUMENTO ---
-        • Folio SII: N° \(folio)
-        • Profesional: \(nombreProf) \(rutProf.isEmpty ? "" : "(\(rutProf))")
-        • Paciente: \(datos.nombrePaciente)
-        • Receptor: \(receptor) (RUT: \(datos.rutReceptor))
-        • Monto Honorarios: $\(datos.monto)
-        -----------------------------
-        
-        Atentamente,
-        
-        \(PerfilStorage.generarFirma())
+        \(saludo) \(intro)
+
+        Boleta N.º \(folio) · \(SincroniaFormato.pesos(datos.monto))
+
+        Adjunto tu boleta en PDF.
+
+        Saludos,
+        \(profMostrar)\(pie)
         """
     }
 }

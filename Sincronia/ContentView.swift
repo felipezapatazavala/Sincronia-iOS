@@ -1,3 +1,5 @@
+import CryptoKit
+import ImageIO
 import SwiftUI
 import SwiftData
 import UniformTypeIdentifiers
@@ -8,10 +10,16 @@ import StoreKit
 
 // MARK: - Sistema de Diseño Visual "Sincronía Brand" (Violeta, Púrpura & Coral)
 enum TemaSalud {
-    /// Violeta Sincronía (#8525DE claro / #A855F7 oscuro): color insignia inspirado en el ícono de la app
+    /// Violeta Sincronía (#8525DE claro / #BF80FF oscuro): color insignia para texto, enlaces e íconos sobre fondo neutro (contraste >= 6,2:1 en oscuro)
     static let primario = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.66, green: 0.33, blue: 0.97, alpha: 1.0)
+            ? UIColor(red: 0.75, green: 0.50, blue: 1.00, alpha: 1.0)
+            : UIColor(red: 0.52, green: 0.15, blue: 0.87, alpha: 1.0)
+    })
+    /// Relleno sólido violeta para botones y chips con texto blanco (contraste >= 6,3:1 con texto blanco en ambos modos)
+    static let primarioFondo = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.51, green: 0.15, blue: 0.85, alpha: 1.0)
             : UIColor(red: 0.52, green: 0.15, blue: 0.87, alpha: 1.0)
     })
     /// Coral Sincronía (#F06060 claro / #FF6B72 oscuro): acento cálido tomado de los bloques de calendario del logo
@@ -20,16 +28,16 @@ enum TemaSalud {
             ? UIColor(red: 0.98, green: 0.44, blue: 0.48, alpha: 1.0)
             : UIColor(red: 0.94, green: 0.38, blue: 0.40, alpha: 1.0)
     })
-    /// Magenta transición (#B040D0 claro / #C067E6 oscuro): puente cromático del lazo infinito de Sincronía
+    /// Magenta transición (#B040D0 claro / #D184F0 oscuro): puente cromático del lazo infinito de Sincronía
     static let magenta = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.75, green: 0.40, blue: 0.90, alpha: 1.0)
+            ? UIColor(red: 0.82, green: 0.52, blue: 0.94, alpha: 1.0)
             : UIColor(red: 0.69, green: 0.25, blue: 0.82, alpha: 1.0)
     })
-    /// Púrpura Sincronía (#6B21A8 claro / #9E4DF7 oscuro): telemedicina, analítica y badges PRO
+    /// Púrpura Sincronía (#6B21A8 claro / #BA78FC oscuro): telemedicina, analítica y badges PRO (contraste >= 5,7:1 sobre tarjeta oscura)
     static let indigo = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.62, green: 0.30, blue: 0.97, alpha: 1.0)
+            ? UIColor(red: 0.73, green: 0.47, blue: 0.99, alpha: 1.0)
             : UIColor(red: 0.42, green: 0.13, blue: 0.66, alpha: 1.0)
     })
     /// Alias informativo alineado al Púrpura Sincronía
@@ -128,36 +136,84 @@ enum RegimenBoletaSII: String, CaseIterable, Identifiable {
 
     var titulo: String {
         switch self {
-        case .emisor: return "BHE · Retiene Emisor (15,25% PPM)"
-        case .receptor: return "BHE · Retiene Receptor (15,25%)"
-        case .sinRetencion: return "BHE · Sin Retención (Sociedad 0%)"
+        case .emisor: return "BHE · Retiene Emisor (15,25 % PPM)"
+        case .receptor: return "BHE · Retiene Receptor (15,25 %)"
+        case .sinRetencion: return "BHE · Sin Retención (Sociedad 0 %)"
         case .eboletaExenta: return "e-Boleta Exenta IVA (DTE 41)"
-        case .eboletaAfecta: return "e-Boleta Afecta 19% IVA (DTE 39)"
+        case .eboletaAfecta: return "e-Boleta Afecta 19 % IVA (DTE 39)"
         }
     }
 }
 
 // MARK: - Calculadora Tributaria de Boletas (BHE 2ª Cat. y e-Boleta 1ª Cat.)
 struct CalculadoraHonorarios {
-    // Tasa legal de retención BHE en Chile para el año tributario 2026: 15.25%
+    // Escala legal BHE Chile (Ley N° 21.133): 2024=13,75%, 2025=14,50%, 2026=15,25%, 2027=16,00%, 2028+=17,00%.
+    // Se representa en puntos base enteros sobre 10.000 para aritmética decimal exacta sin pérdida binaria.
+    static let basisPoints2026: Int = 1525
     static let tasaRetencion2026: Double = 0.1525
     static let tasaIVA: Double = 0.19
-    
+
+    static func tasaRetencionBasisPoints(para fecha: Date = Date()) -> Int {
+        let anio = SincroniaFormato.calendarioConsulta.component(.year, from: fecha)
+        switch anio {
+        case ...2019: return 1000
+        case 2020: return 1075
+        case 2021: return 1150
+        case 2022: return 1225
+        case 2023: return 1300
+        case 2024: return 1375
+        case 2025: return 1450
+        case 2026: return 1525
+        case 2027: return 1600
+        default: return 1700
+        }
+    }
+
+    static func formatearTasaPorcentaje(_ basisPoints: Int) -> String {
+        formatearTasaPorcentaje(basisPoints: basisPoints)
+    }
+
+    static func formatearTasaPorcentaje(basisPoints: Int) -> String {
+        let limpio = max(0, basisPoints)
+        if limpio == 0 { return "0 %" }
+        let entero = limpio / 100
+        let centesimos = limpio % 100
+        return "\(entero),\(String(format: "%02d", centesimos)) %"
+    }
+
+    static func formatearTasaPorcentajeNoBreak(basisPoints: Int) -> String {
+        formatearTasaPorcentaje(basisPoints: basisPoints).replacingOccurrences(of: " %", with: "\u{00A0}%")
+    }
+
+    private static func redondearHalfUpDecimal(_ valor: Decimal) -> Int {
+        var entrada = valor
+        var salida = Decimal()
+        NSDecimalRound(&salida, &entrada, 0, .plain)
+        return NSDecimalNumber(decimal: salida).intValue
+    }
+
     /// El monto cobrado al paciente corresponde al Total del documento.
-    static func calcularRetencion(desdeBruto bruto: Int) -> Int {
-        guard bruto > 0 else { return 0 }
-        return Int(round(Double(bruto) * tasaRetencion2026))
+    static func calcularRetencion(desdeBruto bruto: Int, basisPoints: Int = basisPoints2026) -> Int {
+        guard bruto > 0, basisPoints > 0 else { return 0 }
+        let exacto = (Decimal(bruto) * Decimal(basisPoints)) / Decimal(10_000)
+        return max(0, redondearHalfUpDecimal(exacto))
+    }
+
+    static func calcularRetencion(desdeBruto bruto: Int, fecha: Date) -> Int {
+        calcularRetencion(desdeBruto: bruto, basisPoints: tasaRetencionBasisPoints(para: fecha))
     }
     
-    static func calcularLiquido(desdeBruto bruto: Int) -> Int {
+    static func calcularLiquido(desdeBruto bruto: Int, basisPoints: Int = basisPoints2026) -> Int {
         guard bruto > 0 else { return 0 }
-        return max(0, bruto - calcularRetencion(desdeBruto: bruto))
+        return max(0, bruto - calcularRetencion(desdeBruto: bruto, basisPoints: basisPoints))
     }
 
     static func calcularDesglose(
         desdeBruto bruto: Int,
         tipoDocumento: String,
-        tipoRetencion: String
+        tipoRetencion: String,
+        fecha: Date = Date(),
+        tasaBasisPointsExplicitos: Int? = nil
     ) -> (bruto: Int, retencion: Int, liquido: Int, neto: Int, iva: Int) {
         guard bruto > 0 else { return (0, 0, 0, 0, 0) }
         let doc = tipoDocumento.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -166,14 +222,16 @@ struct CalculadoraHonorarios {
             return (bruto, 0, bruto, bruto, 0)
         }
         if doc == "eboleta_afecta" {
-            let neto = Int(round(Double(bruto) / (1.0 + tasaIVA)))
+            let factorIVA = Decimal(string: "1.19") ?? Decimal(119) / Decimal(100)
+            let neto = redondearHalfUpDecimal(Decimal(bruto) / factorIVA)
             let iva = max(0, bruto - neto)
             return (bruto, 0, bruto, neto, iva)
         }
         if retModo == "sin_retencion" {
             return (bruto, 0, bruto, bruto, 0)
         }
-        let ret = calcularRetencion(desdeBruto: bruto)
+        let bps = max(0, tasaBasisPointsExplicitos ?? tasaRetencionBasisPoints(para: fecha))
+        let ret = calcularRetencion(desdeBruto: bruto, basisPoints: bps)
         return (bruto, ret, max(0, bruto - ret), bruto, 0)
     }
 }
@@ -540,7 +598,7 @@ struct ModalAnularBoletaView: View {
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Label(
-                    tieneFolioValido ? "Boleta N° \(pago.folioBoleta ?? 0)" : "Boleta sin folio SII",
+                    tieneFolioValido ? "Boleta N° \(String(pago.folioBoleta ?? 0))" : "Boleta sin folio SII",
                     systemImage: "doc.text.fill"
                 )
                 .font(.headline.bold())
@@ -743,13 +801,20 @@ func normalizarTelefonoWhatsApp(_ telefono: String) -> String {
 
 // MARK: - Gestor Centralizado de WhatsApp
 struct GestorWhatsApp {
-    static func enviarMensaje(telefono: String, mensaje: String) {
+    static func enviarMensaje(telefono: String, mensaje: String, alCompletar: ((Bool) -> Void)? = nil) {
         let limpio = normalizarTelefonoWhatsApp(telefono)
-        guard !limpio.isEmpty else { return }
-        
+        guard !limpio.isEmpty else {
+            alCompletar?(false)
+            return
+        }
+
         let codificado = mensaje.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
         if let url = URL(string: "https://wa.me/\(limpio)?text=\(codificado)") {
-            UIApplication.shared.open(url)
+            UIApplication.shared.open(url) { exito in
+                alCompletar?(exito)
+            }
+        } else {
+            alCompletar?(false)
         }
     }
 }
@@ -757,6 +822,12 @@ struct GestorWhatsApp {
 // MARK: - Gestor Centralizado de Notificaciones Locales
 struct GestorNotificaciones {
     static func solicitarPermiso() {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+            || ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("--demo") }) {
+            return
+        }
+        #endif
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
     }
     
@@ -843,11 +914,7 @@ enum PerfilStorage {
     static var profesion: String {
         get {
             let val = UserDefaults.standard.string(forKey: "prof_profesion") ?? ""
-            if val == "Psicóloga Clínica" {
-                UserDefaults.standard.removeObject(forKey: "prof_profesion")
-                return ""
-            }
-            return val
+            return val == "Psicóloga Clínica" ? "" : val
         }
         set { UserDefaults.standard.set(newValue, forKey: "prof_profesion") }
     }
@@ -862,11 +929,7 @@ enum PerfilStorage {
     static var direccionConsulta: String {
         get {
             let val = UserDefaults.standard.string(forKey: "prof_direccion") ?? ""
-            if val == "Santiago, Chile" {
-                UserDefaults.standard.removeObject(forKey: "prof_direccion")
-                return ""
-            }
-            return val
+            return val == "Santiago, Chile" ? "" : val
         }
         set { UserDefaults.standard.set(newValue, forKey: "prof_direccion") }
     }
@@ -964,9 +1027,23 @@ enum PerfilStorage {
     // Foto de Perfil
     static var fotoData: Data? {
         get { UserDefaults.standard.data(forKey: "prof_foto_data") }
-        set { UserDefaults.standard.set(newValue, forKey: "prof_foto_data") }
+        set {
+            UserDefaults.standard.set(newValue, forKey: "prof_foto_data")
+            Task { @MainActor in
+                SincroniaPerfilAvatarManager.shared.sincronizarDesdeAlmacenamiento()
+            }
+        }
     }
-    
+
+    static func generarFirmaBreve() -> String {
+        let n = nombre.trimmingCharacters(in: .whitespacesAndNewlines)
+        let incluirPie = UserDefaults.standard.object(forKey: "incluir_pie_sincronia_mensajes") as? Bool ?? true
+        if n.isEmpty {
+            return incluirPie ? "Enviado desde Sincronía" : ""
+        }
+        return incluirPie ? "\(n)\nEnviado desde Sincronía" : n
+    }
+
     static func generarFirma() -> String {
         var lineas: [String] = []
         let n = nombre.isEmpty ? "Tu Nombre Profesional" : nombre
@@ -985,30 +1062,185 @@ enum PerfilStorage {
             lineas.append(redes.joined(separator: " | "))
         }
         
-        lineas.append("")
-        lineas.append("—")
-        lineas.append("◈ SINCRONÍA APP ◈")
-        lineas.append("Plataforma de Gestión Clínica & Emisión BHE")
-        lineas.append("🌐 www.appsincronia.cl")
+        let incluirPie = UserDefaults.standard.object(forKey: "incluir_pie_sincronia_mensajes") as? Bool ?? true
+        if incluirPie {
+            lineas.append("Enviado desde Sincronía · www.appsincronia.cl")
+        }
         return lineas.joined(separator: "\n")
     }
     
     static func generarBloqueBancario() -> String {
-        guard !numeroCuenta.isEmpty else {
-            return "\n[Solicita los datos de transferencia directamente a tu profesional]\n"
+        var lineas: [String] = []
+        if !numeroCuenta.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let t = titularCuenta.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nombre : titularCuenta
+            lineas.append("Titular: \(t)")
+            if !rutBanco.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                lineas.append("RUT: \(rutBanco)")
+            }
+            lineas.append("Banco: \(nombreBanco)")
+            lineas.append("Tipo de cuenta: \(tipoCuenta)")
+            lineas.append("Número de cuenta: \(numeroCuenta)")
+            if !correo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                lineas.append("Correo: \(correo)")
+            }
+            return lineas.joined(separator: "\n")
         }
-        let t = titularCuenta.isEmpty ? nombre : titularCuenta
-        return """
-        
-        --- DATOS PARA TRANSFERENCIA ---
-        Titular: \(t)
-        RUT: \(rutBanco)
-        Banco: \(nombreBanco)
-        Tipo de Cuenta: \(tipoCuenta)
-        N° de Cuenta: \(numeroCuenta)
-        Correo: \(correo)
-        --------------------------------
-        """
+        return "Solicita los datos de transferencia directamente a tu profesional."
+    }
+}
+
+/// Gestor único de miniatura para la foto del perfil (vinculada a cuenta activa y versión de imagen).
+@MainActor
+final class SincroniaPerfilAvatarManager: ObservableObject {
+    static let shared = SincroniaPerfilAvatarManager()
+
+    @Published private(set) var miniaturaActual: UIImage? = nil
+    @Published private(set) var imagenDanada: Bool = false
+
+    private var cacheMiniaturas: [String: UIImage] = [:]
+    private var claveActiva: String = ""
+    private var tareaDecodificacion: Task<Void, Never>? = nil
+
+    private init() {
+        sincronizarDesdeAlmacenamiento()
+    }
+
+    func sincronizarDesdeAlmacenamiento(
+        cuentaID: String? = nil,
+        datosExternos: Data? = nil,
+        usarDatosExternos: Bool = false
+    ) {
+        let uid = (cuentaID ?? SincroniaCloudManager.shared.userId).trimmingCharacters(in: .whitespacesAndNewlines)
+        let scope = uid.isEmpty ? "local" : uid
+        let raw = usarDatosExternos ? datosExternos : UserDefaults.standard.data(forKey: "prof_foto_data")
+
+        guard let data = raw, !data.isEmpty else {
+            let emptyKey = "\(scope)#empty"
+            if claveActiva == emptyKey && miniaturaActual == nil && !imagenDanada {
+                return
+            }
+            tareaDecodificacion?.cancel()
+            claveActiva = emptyKey
+            if miniaturaActual != nil { miniaturaActual = nil }
+            if imagenDanada { imagenDanada = false }
+            return
+        }
+
+        let digest = SHA256.hash(data: data).compactMap { String(format: "%02x", $0) }.joined()
+        let key = "\(scope)#\(digest)"
+        if key == claveActiva && (miniaturaActual != nil || imagenDanada) {
+            return
+        }
+        claveActiva = key
+
+        if let enCache = cacheMiniaturas[key] {
+            tareaDecodificacion?.cancel()
+            miniaturaActual = enCache
+            imagenDanada = false
+            return
+        }
+
+        tareaDecodificacion?.cancel()
+        imagenDanada = false
+        tareaDecodificacion = Task { [weak self] in
+            let decodificada = await Task.detached(priority: .userInitiated) {
+                Self.generarMiniatura(desde: data, maxPixelSize: 192)
+            }.value
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                guard let self, self.claveActiva == key else { return }
+                if let img = decodificada {
+                    self.cacheMiniaturas[key] = img
+                    if self.cacheMiniaturas.count > 8 {
+                        self.cacheMiniaturas = [key: img]
+                    }
+                    self.miniaturaActual = img
+                    self.imagenDanada = false
+                } else {
+                    self.miniaturaActual = nil
+                    self.imagenDanada = true
+                }
+            }
+        }
+    }
+
+    func descartarImagenAlCerrarOCambiarCuenta(cuentaAnterior: String, nuevaCuenta: String) {
+        let prev = cuentaAnterior.trimmingCharacters(in: .whitespacesAndNewlines)
+        let next = nuevaCuenta.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cerroSesion = !prev.isEmpty && next.isEmpty
+        let cambioDeCuenta = !prev.isEmpty && !next.isEmpty && prev != next
+        guard cerroSesion || cambioDeCuenta else { return }
+
+        tareaDecodificacion?.cancel()
+        cacheMiniaturas.removeAll()
+        miniaturaActual = nil
+        imagenDanada = false
+        claveActiva = "\(next.isEmpty ? "local" : next)#cleared"
+        UserDefaults.standard.removeObject(forKey: "prof_foto_data")
+    }
+
+    nonisolated static func comprimirParaPerfil(_ data: Data, maxDimension: CGFloat = 512) -> Data? {
+        guard let thumb = generarMiniatura(desde: data, maxPixelSize: maxDimension) else {
+            return nil
+        }
+        return thumb.jpegData(compressionQuality: 0.78)
+    }
+
+    nonisolated static func generarMiniatura(desde data: Data, maxPixelSize: CGFloat = 192) -> UIImage? {
+        let opts: [CFString: Any] = [kCGImageSourceShouldCache: false]
+        guard let source = CGImageSourceCreateWithData(data as CFData, opts as CFDictionary) else {
+            return nil
+        }
+        let thumbOpts: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize
+        ]
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOpts as CFDictionary) else {
+            return nil
+        }
+        return UIImage(cgImage: cgImage)
+    }
+}
+
+struct SincroniaAvatarPerfilView: View {
+    let miniatura: UIImage?
+    let nombre: String
+    var size: CGFloat = 46
+
+    private var iniciales: String {
+        SincroniaFormato.inicialesPerfil(nombre)
+    }
+
+    var body: some View {
+        Group {
+            if let img = miniatura {
+                Image(uiImage: img)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: size, height: size)
+                    .clipShape(Circle())
+            } else {
+                Circle()
+                    .fill(TemaSalud.primario.opacity(0.16))
+                    .frame(width: size, height: size)
+                    .overlay {
+                        if !iniciales.isEmpty {
+                            Text(iniciales)
+                                .font(.system(size: round(size * 0.36), weight: .bold, design: .rounded))
+                                .foregroundStyle(TemaSalud.primario)
+                                .minimumScaleFactor(0.7)
+                                .lineLimit(1)
+                        } else {
+                            Image(systemName: "person.fill")
+                                .font(.system(size: round(size * 0.42), weight: .semibold))
+                                .foregroundStyle(TemaSalud.primario)
+                        }
+                    }
+            }
+        }
+        .accessibilityHidden(true)
     }
 }
 
@@ -1025,12 +1257,12 @@ enum TipoPlantillaMensaje: String, CaseIterable, Identifiable {
     
     var titulo: String {
         switch self {
-        case .confirmacionCita: return "Confirmación al Agendar Cita"
-        case .recordatorioSesion: return "Aviso y Recordatorio de Sesión"
-        case .cobroWhatsApp: return "Cobro por WhatsApp"
-        case .cobroCorreo: return "Cobro por Correo Electrónico"
-        case .comprobantePago: return "Comprobante de Pago Recibido"
-        case .envioBoleta: return "Envío de Boleta de Honorarios SII"
+        case .confirmacionCita: return "Confirmación de sesión"
+        case .recordatorioSesion: return "Recordatorio de sesión"
+        case .cobroWhatsApp: return "Solicitud de pago por WhatsApp"
+        case .cobroCorreo: return "Solicitud de pago por correo"
+        case .comprobantePago: return "Comprobante de pago"
+        case .envioBoleta: return "Envío de boleta"
         }
     }
     
@@ -1059,109 +1291,122 @@ enum TipoPlantillaMensaje: String, CaseIterable, Identifiable {
     var variablesDisponibles: [String] {
         switch self {
         case .confirmacionCita, .recordatorioSesion:
-            return ["{paciente}", "{fecha}", "{hora}", "{modalidad}", "{link_virtual}", "{profesional}", "{especialidad}", "{firma}"]
-        case .cobroWhatsApp:
-            return ["{paciente}", "{receptor}", "{fecha}", "{monto}", "{datos_bancarios}", "{profesional}"]
-        case .cobroCorreo:
-            return ["{paciente}", "{receptor}", "{fecha}", "{monto}", "{datos_bancarios}", "{profesional}", "{especialidad}", "{firma}"]
+            return ["{paciente}", "{fecha}", "{hora}", "{detalle_atencion}", "{modalidad}", "{link_virtual}", "{profesional}", "{firma_breve}"]
+        case .cobroWhatsApp, .cobroCorreo:
+            return ["{paciente}", "{receptor}", "{fecha}", "{monto}", "{detalle_cobro}", "{datos_bancarios}", "{profesional}", "{firma_breve}"]
         case .comprobantePago:
-            return ["{paciente}", "{receptor}", "{fecha}", "{monto}", "{medio_pago}", "{observacion}", "{profesional}", "{especialidad}", "{firma}"]
+            return ["{paciente}", "{receptor}", "{fecha}", "{monto}", "{saldo_restante}", "{enlace_comprobante}", "{medio_pago}", "{profesional}", "{firma_breve}"]
         case .envioBoleta:
-            return ["{paciente}", "{receptor}", "{rut_receptor}", "{fecha}", "{monto}", "{modalidad}", "{folio_boleta}", "{profesional}", "{rut_profesional}", "{especialidad}", "{firma}"]
+            return ["{paciente}", "{receptor}", "{fecha}", "{monto}", "{folio_boleta}", "{instruccion_boleta}", "{link_boleta}", "{profesional}"]
         }
+    }
+
+    static let mapaTokensAmigables: [(token: String, etiqueta: String)] = [
+        ("{paciente}", "Nombre del paciente"),
+        ("{receptor}", "Nombre receptor boleta"),
+        ("{fecha}", "Fecha"),
+        ("{hora}", "Hora"),
+        ("{detalle_atencion}", "Datos de la sesión"),
+        ("{modalidad}", "Modalidad"),
+        ("{link_virtual}", "Enlace de videollamada"),
+        ("{profesional}", "Tu nombre"),
+        ("{firma_breve}", "Firma"),
+        ("{cierre_firma_breve}", "Cierre y firma"),
+        ("{monto}", "Monto"),
+        ("{detalle_cobro}", "Detalle del cobro"),
+        ("{datos_bancarios}", "Datos bancarios"),
+        ("{saldo_restante}", "Saldo pendiente"),
+        ("{enlace_comprobante}", "Enlace de comprobante"),
+        ("{medio_pago}", "Forma de pago"),
+        ("{folio_boleta}", "Número de boleta"),
+        ("{instruccion_boleta}", "Detalle de boleta"),
+        ("{link_boleta}", "Enlace de boleta"),
+        ("{intro_boleta}", "Saludo de boleta")
+    ]
+
+    static func etiquetaAmigable(para token: String) -> String {
+        mapaTokensAmigables.first(where: { $0.token == token })?.etiqueta
+            ?? token.trimmingCharacters(in: CharacterSet(charactersIn: "{}"))
+                .replacingOccurrences(of: "_", with: " ")
+                .capitalized
+    }
+
+    /// Convierte tokens internos `{token}` a etiquetas legibles `[Nombre del paciente]` conservando saltos de línea e tokens internos como `{cierre_firma_breve}` e `{intro_boleta}`.
+    static func visualizarTokensParaEdicion(_ raw: String) -> String {
+        var res = raw
+        for par in mapaTokensAmigables {
+            res = res.replacingOccurrences(of: par.token, with: "[\(par.etiqueta)]")
+        }
+        return res
+    }
+
+    /// Serializa las etiquetas legibles `[Nombre del paciente]` de vuelta a tokens canónicos `{token}` sin perder formatos ni saltos de línea.
+    static func serializarDesdeEdicion(_ visual: String) -> String {
+        var res = visual
+        for par in mapaTokensAmigables {
+            res = res.replacingOccurrences(of: "[\(par.etiqueta)]", with: par.token)
+        }
+        return res
     }
     
     var textoPorDefecto: String {
         switch self {
         case .confirmacionCita:
             return """
-Hola {paciente},
+Hola, {paciente}. Tu sesión quedó agendada para el {fecha} a las {hora}.
 
-Te confirmo que tu cita ha sido agendada para el {fecha} a las {hora}.
+{detalle_atencion}
 
-Modalidad: {modalidad}
-{link_virtual}
-
-Por favor avísanos con al menos 24 horas de antelación si requieres reprogramar tu sesión.
-
-Saludos cordiales,
-
-{firma}
+{firma_breve}
 """
         case .recordatorioSesion:
             return """
-Hola {paciente},
+Hola, {paciente}. Te recuerdo tu sesión del {fecha} a las {hora}.
 
-Te recuerdo que tenemos programada nuestra sesión para el {fecha} a las {hora}.
+{detalle_atencion}
 
-Modalidad: {modalidad}
-{link_virtual}
-
-Saludos cordiales,
-
-{firma}
+{firma_breve}
 """
-        case .cobroWhatsApp:
+        case .cobroWhatsApp, .cobroCorreo:
             return """
-Hola {receptor}, espero que te encuentres muy bien.
-Te escribo para compartir los datos de transferencia correspondientes a la sesión del {fecha} por {monto}:
+Hola, {receptor}. Queda un saldo de {monto} por {detalle_cobro}.
+
 {datos_bancarios}
-Una vez realizada la transferencia, te emitiré tu Boleta de Honorarios del SII para reembolso. ¡Muchas gracias!
-"""
-        case .cobroCorreo:
-            return """
-Estimado(a) {receptor},
 
-Junto con saludar cordialmente, te compartimos los datos de transferencia bancaria correspondientes a la atención de salud de {paciente} realizada el {fecha} por un monto de {monto}:
-{datos_bancarios}
-Una vez recibido tu comprobante, generaremos tu Boleta de Honorarios Electrónica (BHE) del SII válida para reembolso en Isapre, Fonasa o seguro complementario.
-
-Atentamente,
-
-{firma}
+{cierre_firma_breve}
 """
         case .comprobantePago:
             return """
-Estimado(a) {receptor},
+Hola, {receptor}. Registré tu pago de {monto} del {fecha}.
 
-Confirmamos la correcta recepción de tu pago por {monto} correspondiente a la sesión de salud de {paciente} del {fecha}.
+{saldo_restante}
 
-• Medio de pago: {medio_pago}
-• Detalle / Observación: {observacion}
+{enlace_comprobante}
 
-A la brevedad emitiremos tu Boleta de Honorarios Electrónica en el SII para su correspondiente reembolso.
-
-Atentamente,
-
-{firma}
+{firma_breve}
 """
         case .envioBoleta:
             return """
-Estimado(a) {receptor},
+Hola, {receptor}. {intro_boleta}
 
-Junto con saludar, te compartimos tu Boleta de Honorarios Electrónica N° {folio_boleta} emitida ante el Servicio de Impuestos Internos (SII), correspondiente a la sesión de salud ({modalidad}) de {paciente} realizada el {fecha}.
+Boleta N.º {folio_boleta} · {monto}
 
---- DETALLE DEL DOCUMENTO ---
-• Profesional emisor: {profesional} (RUT: {rut_profesional})
-• Especialidad: {especialidad}
-• Paciente atendido: {paciente}
-• Receptor de la boleta: {receptor} (RUT: {rut_receptor})
-• Total Honorarios (Bruto): {monto}
------------------------------
+{instruccion_boleta}
 
-Adjuntamos tu Boleta de Honorarios Electrónica en formato PDF oficial emitido ante el SII.
-
-Este documento es oficial y válido para reembolso en Isapre, Fonasa o Seguro Complementario de Salud.
-
-Atentamente,
-
-{firma}
+Saludos,
+{profesional}
 """
         }
     }
 }
 
 enum PlantillasMensajesStorage {
+    static func esPersonalizada(para tipo: TipoPlantillaMensaje) -> Bool {
+        let clave = "plantilla_msg_\(tipo.rawValue)"
+        let guardado = UserDefaults.standard.string(forKey: clave)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return !guardado.isEmpty
+    }
+
     static func obtenerTexto(para tipo: TipoPlantillaMensaje) -> String {
         let clave = "plantilla_msg_\(tipo.rawValue)"
         let guardado = UserDefaults.standard.string(forKey: clave) ?? ""
@@ -1186,29 +1431,51 @@ enum PlantillasMensajesStorage {
         fecha: String = "lunes 12 de noviembre",
         hora: String = "11:00",
         modalidad: String = "Online",
+        direccionConsulta: String = PerfilStorage.direccionConsulta,
         linkVirtual: String = "",
         monto: String = "$35.000",
+        detalleCobro: String = "",
+        saldoRestanteTexto: String = "",
+        enlaceComprobante: String = "",
         medioPago: String = "Transferencia bancaria",
         observacion: String = "Sesión completada",
         folioBoleta: String = "101",
-        linkBoleta: String = ""
+        linkBoleta: String = "",
+        esArchivoAdjuntoBoleta: Bool = false,
+        introBoletaPersonalizada: String? = nil,
+        incluirFirmaAlFinal: Bool = true
     ) -> String {
         var resultado = plantilla
+        let pacNombre = paciente.trimmingCharacters(in: .whitespacesAndNewlines)
+        let recNombre = receptor.trimmingCharacters(in: .whitespacesAndNewlines)
+        let nombreParaSaludo = recNombre.isEmpty ? pacNombre : recNombre
+
         let esPresencial = modalidad
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .localizedCaseInsensitiveContains("presencial")
         let linkLimpio = esPresencial ? "" : linkVirtual.trimmingCharacters(in: .whitespacesAndNewlines)
-        let linkFormateado = linkLimpio.isEmpty ? "" : "Enlace de conexión virtual:\n\(linkLimpio)\n"
+        let linkFormateado = linkLimpio.isEmpty ? "" : linkLimpio
+        let dirLimpia = direccionConsulta.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let detalleAtencion: String = {
+            if esPresencial {
+                return dirLimpia.isEmpty ? "Modalidad presencial" : "Modalidad presencial · \(dirLimpia)"
+            }
+            if !linkLimpio.isEmpty {
+                return "Modalidad online\n\(linkLimpio)"
+            }
+            return "Modalidad online"
+        }()
 
         if linkFormateado.isEmpty {
-            // Si la cita es presencial o no hay link virtual, elimina también etiquetas manuales huérfanas antes de {link_virtual}
+            // Si la cita es presencial o no hay link virtual, elimina líneas con {link_virtual} / {link}
             resultado = resultado.replacingOccurrences(
-                of: #"(?im)^[^\n]*(?:enlace|link|conexi[oó]n\s+virtual|videollamada)[^\n]*\{link_virtual\}[^\n]*\n?"#,
+                of: #"(?im)^[^\n]*(?:enlace|link|conexi[oó]n\s+virtual|videollamada)[^\n]*\{link(?:_virtual)?\}[^\n]*\n?"#,
                 with: "",
                 options: .regularExpression
             )
             resultado = resultado.replacingOccurrences(
-                of: #"(?im)^[^\n]*\{link_virtual\}[^\n]*\n?"#,
+                of: #"(?im)^[^\n]*\{link(?:_virtual)?\}[^\n]*\n?"#,
                 with: "",
                 options: .regularExpression
             )
@@ -1221,24 +1488,93 @@ enum PlantillasMensajesStorage {
             }
         }
 
-        resultado = resultado.replacingOccurrences(of: "{paciente}", with: paciente)
-        resultado = resultado.replacingOccurrences(of: "{receptor}", with: receptor)
+        // Manejo seguro de saludo sin nombre ("Hola, {nombre}." -> "Hola.")
+        if pacNombre.isEmpty {
+            resultado = resultado.replacingOccurrences(of: "Hola, {paciente}.", with: "Hola.")
+            resultado = resultado.replacingOccurrences(of: "Hola {paciente},", with: "Hola,")
+            resultado = resultado.replacingOccurrences(of: "Hola {paciente}.", with: "Hola.")
+        }
+        if nombreParaSaludo.isEmpty {
+            resultado = resultado.replacingOccurrences(of: "Hola, {receptor}.", with: "Hola.")
+            resultado = resultado.replacingOccurrences(of: "Hola {receptor},", with: "Hola,")
+            resultado = resultado.replacingOccurrences(of: "Hola {receptor}.", with: "Hola.")
+            resultado = resultado.replacingOccurrences(of: "Estimado(a) {receptor},", with: "Hola,")
+        }
+
+        let detalleCobroResuelto = detalleCobro.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? "la sesión del \(fecha)"
+            : detalleCobro.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let introBoleta = introBoletaPersonalizada ?? "Te envío la boleta de tu sesión del \(fecha)."
+        let linkBoletaLimpio = linkBoleta.trimmingCharacters(in: .whitespacesAndNewlines)
+        let instruccionBoleta: String = {
+            if esArchivoAdjuntoBoleta {
+                return linkBoletaLimpio.isEmpty
+                    ? "Adjunto tu boleta en PDF."
+                    : "Adjunto tu boleta en PDF.\n\(linkBoletaLimpio)"
+            }
+            if !linkBoletaLimpio.isEmpty {
+                return "Ver y descargar boleta\n\(linkBoletaLimpio)"
+            }
+            return "Adjunto tu boleta."
+        }()
+
+        let profNombre = PerfilStorage.nombre.trimmingCharacters(in: .whitespacesAndNewlines)
+        let firmaBreve = incluirFirmaAlFinal ? PerfilStorage.generarFirmaBreve() : ""
+        let cierreFirmaBreve: String = {
+            guard !firmaBreve.isEmpty else { return "Gracias." }
+            return "Gracias,\n\(firmaBreve)"
+        }()
+
+        resultado = resultado.replacingOccurrences(of: "{paciente}", with: pacNombre.isEmpty ? "Paciente" : pacNombre)
+        resultado = resultado.replacingOccurrences(of: "{receptor}", with: nombreParaSaludo.isEmpty ? "Paciente" : nombreParaSaludo)
         resultado = resultado.replacingOccurrences(of: "{rut_receptor}", with: rutReceptor)
         resultado = resultado.replacingOccurrences(of: "{fecha}", with: fecha)
         resultado = resultado.replacingOccurrences(of: "{hora}", with: hora)
         resultado = resultado.replacingOccurrences(of: "{modalidad}", with: modalidad)
+        resultado = resultado.replacingOccurrences(of: "{detalle_atencion}", with: detalleAtencion)
         resultado = resultado.replacingOccurrences(of: "{link_virtual}", with: linkFormateado)
+        resultado = resultado.replacingOccurrences(of: "{link}", with: linkFormateado)
         resultado = resultado.replacingOccurrences(of: "{monto}", with: monto)
+        resultado = resultado.replacingOccurrences(of: "{detalle_cobro}", with: detalleCobroResuelto)
+        resultado = resultado.replacingOccurrences(of: "{saldo_restante}", with: saldoRestanteTexto.trimmingCharacters(in: .whitespacesAndNewlines))
+        resultado = resultado.replacingOccurrences(of: "{enlace_comprobante}", with: enlaceComprobante.trimmingCharacters(in: .whitespacesAndNewlines))
         resultado = resultado.replacingOccurrences(of: "{datos_bancarios}", with: PerfilStorage.generarBloqueBancario())
-        resultado = resultado.replacingOccurrences(of: "{profesional}", with: PerfilStorage.nombre.isEmpty ? "Profesional de la Salud" : PerfilStorage.nombre)
+        resultado = resultado.replacingOccurrences(of: "{profesional}", with: profNombre.isEmpty ? "Tu profesional" : profNombre)
         resultado = resultado.replacingOccurrences(of: "{rut_profesional}", with: PerfilStorage.rutBanco.isEmpty ? "N/A" : PerfilStorage.rutBanco)
         resultado = resultado.replacingOccurrences(of: "{especialidad}", with: PerfilStorage.profesion)
         resultado = resultado.replacingOccurrences(of: "{medio_pago}", with: medioPago)
         resultado = resultado.replacingOccurrences(of: "{observacion}", with: observacion.isEmpty ? "Ninguna" : observacion)
         resultado = resultado.replacingOccurrences(of: "{folio_boleta}", with: folioBoleta)
-        resultado = resultado.replacingOccurrences(of: "{link_boleta}", with: linkBoleta)
-        resultado = resultado.replacingOccurrences(of: "{firma}", with: PerfilStorage.generarFirma())
+        resultado = resultado.replacingOccurrences(of: "{folio}", with: folioBoleta)
+        resultado = resultado.replacingOccurrences(of: "{link_boleta}", with: linkBoletaLimpio)
+        resultado = resultado.replacingOccurrences(of: "{intro_boleta}", with: introBoleta)
+        resultado = resultado.replacingOccurrences(of: "{instruccion_boleta}", with: instruccionBoleta)
 
+        let horasCancelacion = UserDefaults.standard.object(forKey: "booking_cancel_notice_hours_cache") as? Int ?? 24
+        let textoAvisoCancelacion: String = {
+            if horasCancelacion < 0 {
+                return "Si necesitas reprogramar o cancelar tu sesión, contáctanos directamente."
+            }
+            if horasCancelacion == 0 {
+                return "Si necesitas reprogramar tu sesión, por favor avísanos con tiempo."
+            }
+            return "Por favor avísanos con al menos \(SincroniaFormato.plural(horasCancelacion, "hora", "horas")) de antelación si requieres reprogramar tu sesión."
+        }()
+        resultado = resultado.replacingOccurrences(of: "{aviso_cancelacion}", with: textoAvisoCancelacion)
+        resultado = resultado.replacingOccurrences(
+            of: "Por favor avísanos con al menos 24 horas de antelación si requieres reprogramar tu sesión.",
+            with: textoAvisoCancelacion
+        )
+        resultado = resultado.replacingOccurrences(of: "{firma_breve}", with: firmaBreve)
+        resultado = resultado.replacingOccurrences(of: "{cierre_firma_breve}", with: cierreFirmaBreve)
+        resultado = resultado.replacingOccurrences(of: "{firma}", with: incluirFirmaAlFinal ? PerfilStorage.generarFirma() : "")
+
+        // Limpia líneas vacías residuales
+        let lineasLimpias = resultado
+            .components(separatedBy: "\n")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+        resultado = lineasLimpias.joined(separator: "\n")
         resultado = resultado.replacingOccurrences(
             of: #"\n{3,}"#,
             with: "\n\n",
@@ -1287,7 +1623,8 @@ enum PlantillasMensajesStorage {
             fecha: formatearFechaEspanol(cita.fecha),
             modalidad: cita.modalidad.rawValue,
             linkVirtual: "",
-            monto: formatearPesos(monto)
+            monto: formatearPesos(monto),
+            detalleCobro: "la sesión del \(formatearFechaEspanol(cita.fecha)) (\(formatearHoraEspanol(cita.fecha)))"
         )
     }
     
@@ -1301,7 +1638,8 @@ enum PlantillasMensajesStorage {
             fecha: formatearFechaEspanol(cita.fecha),
             modalidad: cita.modalidad.rawValue,
             linkVirtual: "",
-            monto: formatearPesos(monto)
+            monto: formatearPesos(monto),
+            detalleCobro: "la sesión del \(formatearFechaEspanol(cita.fecha)) (\(formatearHoraEspanol(cita.fecha)))"
         )
     }
 
@@ -1309,72 +1647,111 @@ enum PlantillasMensajesStorage {
         if citas.count == 1, let unica = citas.first {
             return generarCobroWhatsApp(cita: unica, paciente: paciente, monto: valorSesion)
         }
+        let base = obtenerTexto(para: .cobroWhatsApp)
         let receptor = paciente.receptorFiscal
         let total = citas.count * valorSesion
         let detalleSesiones = citas.map { c in
             "• \(formatearFechaEspanol(c.fecha)) (\(formatearHoraEspanol(c.fecha))): \(formatearPesos(valorSesion))"
         }.joined(separator: "\n")
-        return """
-        Hola \(receptor.nombre), espero que te encuentres muy bien.
-        Te comparto el detalle de las \(citas.count) sesiones pendientes de pago\(receptor.esApoderado ? " correspondientes a \(paciente.nombre)" : "") por un total de \(formatearPesos(total)):
-        
-        \(detalleSesiones)
-        \(PerfilStorage.generarBloqueBancario())
-        Una vez realizada la transferencia, emitiré tus Boletas de Honorarios del SII para reembolso. ¡Muchas gracias!
-        """
+        return aplicarVariables(
+            plantilla: base,
+            paciente: paciente.nombre,
+            receptor: receptor.nombre,
+            fecha: formatearFechaEspanol(citas.first?.fecha ?? Date()),
+            monto: formatearPesos(total),
+            detalleCobro: "\(SincroniaFormato.plural(citas.count, "sesión pendiente", "sesiones pendientes")):\n\(detalleSesiones)"
+        )
     }
 
     static func generarCobroMultipleCorreo(citas: [Cita], paciente: Paciente, valorSesion: Int) -> String {
         if citas.count == 1, let unica = citas.first {
             return generarCobroCorreo(cita: unica, paciente: paciente, monto: valorSesion)
         }
+        let base = obtenerTexto(para: .cobroCorreo)
         let receptor = paciente.receptorFiscal
         let total = citas.count * valorSesion
         let detalleSesiones = citas.map { c in
-            "• \(formatearFechaEspanol(c.fecha)) a las \(formatearHoraEspanol(c.fecha)) — \(formatearPesos(valorSesion))"
+            "• \(formatearFechaEspanol(c.fecha)) (\(formatearHoraEspanol(c.fecha))): \(formatearPesos(valorSesion))"
         }.joined(separator: "\n")
-        return """
-        Estimado(a) \(receptor.nombre),
-        
-        Junto con saludar cordialmente, te compartimos los datos de transferencia bancaria correspondientes a \(citas.count) sesiones de salud de \(paciente.nombre) por un monto total de \(formatearPesos(total)):
-        
-        \(detalleSesiones)
-        \(PerfilStorage.generarBloqueBancario())
-        Una vez recibido tu comprobante, generaremos las Boletas de Honorarios Electrónicas (BHE) del SII válidas para reembolso.
-        
-        Atentamente,
-        
-        \(PerfilStorage.generarFirma())
-        """
+        return aplicarVariables(
+            plantilla: base,
+            paciente: paciente.nombre,
+            receptor: receptor.nombre,
+            fecha: formatearFechaEspanol(citas.first?.fecha ?? Date()),
+            monto: formatearPesos(total),
+            detalleCobro: "\(SincroniaFormato.plural(citas.count, "sesión pendiente", "sesiones pendientes")):\n\(detalleSesiones)"
+        )
     }
     
-    static func generarComprobantePago(pago: Pago, paciente: Paciente, cita: Cita?) -> String {
+    static func generarComprobantePago(
+        pago: Pago,
+        paciente: Paciente,
+        cita: Cita?,
+        saldoRestante: Int = 0,
+        enlaceComprobante: String = ""
+    ) -> String {
         let base = obtenerTexto(para: .comprobantePago)
         let receptor = paciente.receptorFiscal
         let fechaSesion = cita != nil ? formatearFechaEspanol(cita!.fecha) : formatearFechaEspanol(pago.fecha)
+        let textoSaldo = saldoRestante > 0
+            ? "Saldo pendiente: \(formatearPesos(saldoRestante))."
+            : ""
         return aplicarVariables(
             plantilla: base,
             paciente: paciente.nombre,
             receptor: receptor.nombre,
             fecha: fechaSesion,
             monto: formatearPesos(pago.monto),
+            saldoRestanteTexto: textoSaldo,
+            enlaceComprobante: enlaceComprobante,
             medioPago: pago.medio,
             observacion: pago.observacion
         )
     }
     
-    static func generarEnvioBoleta(pago: Pago, paciente: Paciente, receptor: ReceptorFiscal, folio: Int, urlBoleta: String, modalidad: String) -> String {
+    static func generarEnvioBoleta(
+        pago: Pago,
+        paciente: Paciente,
+        receptor: ReceptorFiscal,
+        folio: Int,
+        urlBoleta: String,
+        modalidad: String,
+        fechaServicio: Date? = nil,
+        esArchivoAdjunto: Bool = false,
+        esVariasSesiones: Bool = false,
+        periodoDescripcion: String? = nil
+    ) -> String {
         let base = obtenerTexto(para: .envioBoleta)
+        let fechaRef = fechaServicio ?? pago.fecha
+        let fechaTexto = formatearFechaEspanol(fechaRef)
+        let esReceptorDistinto = receptor.esApoderado
+            || (!receptor.nombre.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                && SincroniaFormato.normalizarParaBusqueda(receptor.nombre) != SincroniaFormato.normalizarParaBusqueda(paciente.nombre))
+
+        let introPersonalizada: String
+        if esVariasSesiones {
+            let periodo = (periodoDescripcion?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+                ? periodoDescripcion!
+                : SincroniaFormato.mesAno(fechaRef)
+            introPersonalizada = "Te envío la boleta correspondiente a \(periodo)."
+        } else if esReceptorDistinto {
+            introPersonalizada = "Te envío la boleta correspondiente a la atención del \(fechaTexto)."
+        } else {
+            introPersonalizada = "Te envío la boleta de tu sesión del \(fechaTexto)."
+        }
+
         return aplicarVariables(
             plantilla: base,
             paciente: paciente.nombre,
             receptor: receptor.nombre,
             rutReceptor: receptor.rut,
-            fecha: formatearFechaEspanol(pago.fecha),
+            fecha: fechaTexto,
             modalidad: modalidad,
             monto: formatearPesos(pago.monto),
             folioBoleta: String(folio),
-            linkBoleta: urlBoleta
+            linkBoleta: urlBoleta,
+            esArchivoAdjuntoBoleta: esArchivoAdjunto,
+            introBoletaPersonalizada: introPersonalizada
         )
     }
 }
@@ -1469,25 +1846,40 @@ struct GestorCorreo {
         cc: String = "",
         asunto: String,
         cuerpo: String,
-        preferirGmail: Bool = true
+        preferirGmail: Bool = true,
+        alCompletar: ((Bool) -> Void)? = nil
     ) {
-        guard !destinatario.isEmpty else { return }
-        
+        let destinoLimpio = destinatario.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !destinoLimpio.isEmpty else {
+            alCompletar?(false)
+            return
+        }
+
+        let destinoCod = destinoLimpio.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
         let asuntoCod = asunto.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
         let cuerpoCod = cuerpo.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
-        let ccCod = cc.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+        let ccCod = cc.trimmingCharacters(in: .whitespacesAndNewlines).addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
         let ccParam = ccCod.isEmpty ? "" : "&cc=\(ccCod)"
-        
-        if preferirGmail, let gmailURL = URL(string: "googlegmail:///co?to=\(destinatario)\(ccParam)&subject=\(asuntoCod)&body=\(cuerpoCod)") {
+        let mailtoString = "mailto:\(destinoCod)?subject=\(asuntoCod)\(ccParam)&body=\(cuerpoCod)"
+
+        if preferirGmail, let gmailURL = URL(string: "googlegmail:///co?to=\(destinoCod)\(ccParam)&subject=\(asuntoCod)&body=\(cuerpoCod)") {
             UIApplication.shared.open(gmailURL) { exito in
-                if !exito {
-                    if let mailtoURL = URL(string: "mailto:\(destinatario)?subject=\(asuntoCod)\(ccParam)&body=\(cuerpoCod)") {
-                        UIApplication.shared.open(mailtoURL)
+                if exito {
+                    alCompletar?(true)
+                } else if let mailtoURL = URL(string: mailtoString) {
+                    UIApplication.shared.open(mailtoURL) { mailExito in
+                        alCompletar?(mailExito)
                     }
+                } else {
+                    alCompletar?(false)
                 }
             }
-        } else if let mailtoURL = URL(string: "mailto:\(destinatario)?subject=\(asuntoCod)\(ccParam)&body=\(cuerpoCod)") {
-            UIApplication.shared.open(mailtoURL)
+        } else if let mailtoURL = URL(string: mailtoString) {
+            UIApplication.shared.open(mailtoURL) { mailExito in
+                alCompletar?(mailExito)
+            }
+        } else {
+            alCompletar?(false)
         }
     }
 }
@@ -1546,7 +1938,8 @@ final class Paciente {
     var valorSesion: Int = 35000
     var modalidad: ModalidadAtencion = ModalidadAtencion.presencial
     var fechaRegistro: Date = Date()
-    var fechaPrimeraSesion: Date = Date()
+    var fechaPrimeraSesion: Date? = nil
+    var fechaPrimeraSesionSinAntecedente: Bool = false
     var esActivo: Bool = true
     
     // Diferenciación Menor / Mayor de Edad y Datos Tributarios SII
@@ -1571,7 +1964,8 @@ final class Paciente {
         valorSesion: Int = 35000,
         modalidad: ModalidadAtencion = .presencial,
         fechaRegistro: Date = Date(),
-        fechaPrimeraSesion: Date = Date(),
+        fechaPrimeraSesion: Date? = nil,
+        fechaPrimeraSesionSinAntecedente: Bool? = nil,
         esActivo: Bool = true,
         esMenorDeEdad: Bool = false,
         parentescoApoderado: String = "Madre",
@@ -1592,6 +1986,7 @@ final class Paciente {
         self.modalidad = modalidad
         self.fechaRegistro = fechaRegistro
         self.fechaPrimeraSesion = fechaPrimeraSesion
+        self.fechaPrimeraSesionSinAntecedente = fechaPrimeraSesionSinAntecedente ?? (fechaPrimeraSesion == nil)
         self.esActivo = esActivo
         self.esMenorDeEdad = esMenorDeEdad
         self.parentescoApoderado = parentescoApoderado
@@ -1618,19 +2013,18 @@ final class Paciente {
         return correo
     }
     
-    /// Resuelve automáticamente a quién se debe emitir la boleta (Paciente o Apoderado/Persona a cargo)
+    /// Resuelve a quién se debe emitir la boleta (Paciente o Apoderado/Tercero) sin reemplazar nunca el RUT del receptor por el del paciente.
     var receptorFiscal: ReceptorFiscal {
+        let nBoleta = nombreBoleta.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rBoleta = rutBoleta.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cBoleta = correoBoleta.trimmingCharacters(in: .whitespacesAndNewlines)
+        let adultResp = adultoResponsable.trimmingCharacters(in: .whitespacesAndNewlines)
         if esMenorDeEdad {
-            let n = !nombreBoleta.trimmingCharacters(in: .whitespaces).isEmpty ? nombreBoleta :
-                    (!adultoResponsable.trimmingCharacters(in: .whitespaces).isEmpty ? adultoResponsable : nombre)
-            let r = !rutBoleta.trimmingCharacters(in: .whitespaces).isEmpty ? rutBoleta : rut
-            let c = !correoBoleta.trimmingCharacters(in: .whitespaces).isEmpty ? correoBoleta : correo
-            return ReceptorFiscal(nombre: n, rut: r, correo: c, direccion: direccion, esApoderado: true)
+            let n = !nBoleta.isEmpty ? nBoleta : adultResp
+            let c = !cBoleta.isEmpty ? cBoleta : correo.trimmingCharacters(in: .whitespacesAndNewlines)
+            return ReceptorFiscal(nombre: n, rut: rBoleta, correo: c, direccion: direccion, esApoderado: true)
         } else if boletaAOtro {
-            let n = nombreBoleta.trimmingCharacters(in: .whitespaces).isEmpty ? nombre : nombreBoleta
-            let r = rutBoleta.trimmingCharacters(in: .whitespaces).isEmpty ? rut : rutBoleta
-            let c = correoBoleta.trimmingCharacters(in: .whitespaces).isEmpty ? correo : correoBoleta
-            return ReceptorFiscal(nombre: n, rut: r, correo: c, direccion: direccion, esApoderado: true)
+            return ReceptorFiscal(nombre: nBoleta, rut: rBoleta, correo: cBoleta, direccion: direccion, esApoderado: true)
         } else {
             return ReceptorFiscal(nombre: nombre, rut: rut, correo: correo, direccion: direccion, esApoderado: false)
         }
@@ -1749,6 +2143,8 @@ final class Pago {
     var montoBruto: Int = 0
     var tipoDocumento: String = "bhe"
     var tipoRetencion: String = ""
+    var fechaEmisionBoleta: Date? = nil
+    var tasaRetencionBasisPoints: Int? = nil
 
     // Tracking administrativo de envío al paciente
     var documentoEnviado: Bool = false
@@ -1774,24 +2170,99 @@ final class Pago {
         documentoEnviadoFecha = nil
     }
     
-    var desgloseTributario: (bruto: Int, retencion: Int, liquido: Int) {
-        if boletaEmitida && montoBruto > 0 {
-            if tipoDocumento == "eboleta_exenta" || tipoDocumento == "eboleta_afecta" || tipoRetencion == "sin_retencion" {
-                return (montoBruto, 0, montoBruto)
+    struct DesgloseTributarioDetallado {
+        let bruto: Int
+        let retencion: Int
+        let liquido: Int
+        let esConfirmado: Bool
+        let tasaBasisPoints: Int?
+        let modoRetencion: String
+        let tipoDocumento: String
+
+        var etiquetaImpuesto: String {
+            if esConfirmado {
+                if let bps = tasaBasisPoints, bps > 0 {
+                    return "Retención SII (\(CalculadoraHonorarios.formatearTasaPorcentaje(bps)))"
+                }
+                return "Retención SII"
             }
-            if retencionSII > 0 || tipoRetencion == "emisor" || tipoRetencion == "receptor" {
-                return (montoBruto, retencionSII, max(0, montoBruto - retencionSII))
+            let tasaStr = tasaBasisPoints.flatMap { $0 > 0 ? CalculadoraHonorarios.formatearTasaPorcentaje($0) : nil }
+            if modoRetencion == "receptor" {
+                return tasaStr.map { "Retención estimada (\($0))" } ?? "Retención estimada"
             }
-            let retencion = CalculadoraHonorarios.calcularRetencion(desdeBruto: montoBruto)
-            return (montoBruto, retencion, max(0, montoBruto - retencion))
+            return tasaStr.map { "Pago provisional estimado (\($0))" } ?? "Pago provisional estimado"
         }
+
+        var etiquetaLiquido: String {
+            esConfirmado ? "Líquido" : "Líquido estimado"
+        }
+    }
+
+    var desgloseTributarioDetallado: DesgloseTributarioDetallado {
+        if boletaEmitida && montoBruto > 0 {
+            let doc = tipoDocumento.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let retModo = tipoRetencion.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if doc == "eboleta_exenta" || doc == "eboleta_afecta" || retModo == "sin_retencion" {
+                return DesgloseTributarioDetallado(
+                    bruto: montoBruto,
+                    retencion: 0,
+                    liquido: montoBruto,
+                    esConfirmado: true,
+                    tasaBasisPoints: 0,
+                    modoRetencion: retModo,
+                    tipoDocumento: doc
+                )
+            }
+            let refFecha = fechaEmisionBoleta ?? fecha
+            let bpsInferido = tasaRetencionBasisPoints ?? CalculadoraHonorarios.tasaRetencionBasisPoints(para: refFecha)
+            if retencionSII > 0 || retModo == "emisor" || retModo == "receptor" {
+                return DesgloseTributarioDetallado(
+                    bruto: montoBruto,
+                    retencion: retencionSII,
+                    liquido: max(0, montoBruto - retencionSII),
+                    esConfirmado: true,
+                    tasaBasisPoints: retencionSII > 0 ? bpsInferido : 0,
+                    modoRetencion: retModo,
+                    tipoDocumento: doc
+                )
+            }
+            let retencion = CalculadoraHonorarios.calcularRetencion(desdeBruto: montoBruto, basisPoints: bpsInferido)
+            return DesgloseTributarioDetallado(
+                bruto: montoBruto,
+                retencion: retencion,
+                liquido: max(0, montoBruto - retencion),
+                esConfirmado: true,
+                tasaBasisPoints: bpsInferido,
+                modoRetencion: retModo,
+                tipoDocumento: doc
+            )
+        }
+
         let reg = PerfilStorage.regimenActivo
+        let bps = (reg == .emisor || reg == .receptor)
+            ? CalculadoraHonorarios.tasaRetencionBasisPoints(para: fecha)
+            : 0
         let calc = CalculadoraHonorarios.calcularDesglose(
             desdeBruto: max(0, monto),
             tipoDocumento: reg.tipoDocumentoAPI,
-            tipoRetencion: reg.tipoRetencionAPI
+            tipoRetencion: reg.tipoRetencionAPI,
+            fecha: fecha,
+            tasaBasisPointsExplicitos: bps
         )
-        return (calc.bruto, calc.retencion, calc.liquido)
+        return DesgloseTributarioDetallado(
+            bruto: calc.bruto,
+            retencion: calc.retencion,
+            liquido: calc.liquido,
+            esConfirmado: false,
+            tasaBasisPoints: calc.retencion > 0 ? bps : 0,
+            modoRetencion: reg.tipoRetencionAPI,
+            tipoDocumento: reg.tipoDocumentoAPI
+        )
+    }
+
+    var desgloseTributario: (bruto: Int, retencion: Int, liquido: Int) {
+        let det = desgloseTributarioDetallado
+        return (det.bruto, det.retencion, det.liquido)
     }
     
     init(
@@ -1859,6 +2330,7 @@ enum PestañaApp: String, CaseIterable, Identifiable {
 struct ContentView: View {
     @Environment(\.modelContext) private var context
     @ObservedObject private var cloudManager = SincroniaCloudManager.shared
+    @ObservedObject private var router = SincroniaNavegacionRouter.shared
 
     @State private var pestañaActual: PestañaApp = {
         #if DEBUG
@@ -1875,24 +2347,35 @@ struct ContentView: View {
         #endif
         return .inicio
     }()
-    @AppStorage("ha_visto_onboarding_v1") private var haVistoOnboarding = false
-    @State private var mostrarOnboarding = false
+    @State private var mostrarOnboarding: Bool = {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--demo-onboarding") { return true }
+        #endif
+        return false
+    }()
     
     var body: some View {
         VStack(spacing: 0) {
-            ZStack {
-                switch pestañaActual {
-                case .inicio:
-                    InicioView(irAPestaña: { pestañaActual = $0 })
-                case .agenda:
-                    AgendaView()
-                case .pacientes:
-                    PacientesView()
-                case .pagos:
-                    PagosView()
-                case .perfil:
-                    PerfilProfesionalView()
-                }
+            TabView(selection: $pestañaActual) {
+                InicioView(irAPestaña: { pestañaActual = $0 })
+                    .tag(PestañaApp.inicio)
+                    .toolbar(.hidden, for: .tabBar)
+
+                AgendaView()
+                    .tag(PestañaApp.agenda)
+                    .toolbar(.hidden, for: .tabBar)
+
+                PacientesView()
+                    .tag(PestañaApp.pacientes)
+                    .toolbar(.hidden, for: .tabBar)
+
+                PagosView()
+                    .tag(PestañaApp.pagos)
+                    .toolbar(.hidden, for: .tabBar)
+
+                PerfilProfesionalView()
+                    .tag(PestañaApp.perfil)
+                    .toolbar(.hidden, for: .tabBar)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             
@@ -1902,17 +2385,12 @@ struct ContentView: View {
         .onAppear {
             #if DEBUG
             let args = ProcessInfo.processInfo.arguments
-            if !args.contains("--demo-screenshots") && !args.contains("--demo-empty") && haVistoOnboarding {
+            if !args.contains("--demo-screenshots") && !args.contains("--demo-empty") {
                 GestorNotificaciones.solicitarPermiso()
             }
             #else
-            if haVistoOnboarding {
-                GestorNotificaciones.solicitarPermiso()
-            }
+            GestorNotificaciones.solicitarPermiso()
             #endif
-            if !haVistoOnboarding {
-                mostrarOnboarding = true
-            }
             if UIApplication.shared.supportsAlternateIcons, UIApplication.shared.alternateIconName != nil {
                 UIApplication.shared.setAlternateIconName(nil)
             }
@@ -1929,8 +2407,12 @@ struct ContentView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in
             cloudManager.programarSincronizacionSiCambioPerfil(context: context)
+            SincroniaPerfilAvatarManager.shared.sincronizarDesdeAlmacenamiento()
         }
-        .onChange(of: pestañaActual) { _, _ in
+        .onChange(of: pestañaActual) { _, nueva in
+            if nueva != .pagos {
+                router.retornoDesdeInicio = false
+            }
             Task {
                 await cloudManager.sincronizarSiCorrespondePorTiempo(context: context, intervaloMinimo: 20)
             }
@@ -1944,7 +2426,7 @@ struct ContentView: View {
         }
         .sheet(isPresented: $mostrarOnboarding) {
             PantallaBienvenidaOnboardingView {
-                haVistoOnboarding = true
+                UserDefaults.standard.set(true, forKey: "ha_visto_onboarding_v1")
             }
         }
     }
@@ -1955,7 +2437,7 @@ struct ContentView: View {
                 let seleccionada = pestañaActual == pestaña
                 Button {
                     withAnimation(.snappy(duration: 0.2)) {
-                        pestañaActual = pestaña
+                        router.ir(a: pestaña)
                     }
                 } label: {
                     VStack(spacing: 4) {
@@ -2178,7 +2660,7 @@ struct IndicadorPipelineTributarioView: View {
                     completado: true
                 )
                 pasoChip(
-                    titulo: pago.boletaEmitida ? (pago.folioBoleta.map { "SII N° \($0)" } ?? "Emitida") : "Falta boleta",
+                    titulo: pago.boletaEmitida ? (pago.folioBoleta.map { "SII N° \(String($0))" } ?? "Emitida") : "Falta boleta",
                     color: pago.boletaEmitida ? TemaSalud.exito : TemaSalud.advertencia,
                     completado: pago.boletaEmitida
                 )

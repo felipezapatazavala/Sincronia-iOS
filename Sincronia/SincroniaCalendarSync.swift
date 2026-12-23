@@ -16,17 +16,17 @@ enum SincroniaCalendarPrivacyMode: String, CaseIterable, Identifiable, Codable {
 
     var titulo: String {
         switch self {
-        case .detailed: return "Mostrar nombres completos"
-        case .initials: return "Ocultar nombres (solo iniciales)"
-        case .privateOnly: return "Ocultar nombres (solo horario ocupado)"
+        case .detailed: return "Nombre completo"
+        case .initials: return "Solo iniciales"
+        case .privateOnly: return "Solo horario ocupado"
         }
     }
 
     var descripcionCorta: String {
         switch self {
-        case .detailed: return "Muestra nombre completo del paciente, modalidad y enlace/dirección."
-        case .initials: return "Muestra solo iniciales del paciente y modalidad."
-        case .privateOnly: return "Solo muestra \"Sesión clínica — Sincronía\" para máxima privacidad."
+        case .detailed: return "Muestra nombre completo del paciente y modalidad o dirección/enlace."
+        case .initials: return "Muestra solo iniciales del paciente sin datos de contacto ni ubicación."
+        case .privateOnly: return "Muestra únicamente «Ocupado» sin nombres, modalidad ni datos clínicos."
         }
     }
 }
@@ -237,8 +237,8 @@ final class SincroniaCalendarManager: ObservableObject {
         self.appleCalendarEnabled = d.object(forKey: Keys.appleEnabled) as? Bool ?? false
         self.appleCalendarTwoWay = d.object(forKey: Keys.appleTwoWay) as? Bool ?? true
         self.includeBlocks = d.object(forKey: Keys.includeBlocks) as? Bool ?? true
-        let rawPrivacy = d.string(forKey: Keys.privacyMode) ?? SincroniaCalendarPrivacyMode.detailed.rawValue
-        self.privacyMode = SincroniaCalendarPrivacyMode(rawValue: rawPrivacy) ?? .detailed
+        let rawPrivacy = d.string(forKey: Keys.privacyMode) ?? SincroniaCalendarPrivacyMode.privateOnly.rawValue
+        self.privacyMode = SincroniaCalendarPrivacyMode(rawValue: rawPrivacy) ?? .privateOnly
 
         actualizarEstadoPermisoApple()
         cargarCacheGoogleLocal()
@@ -549,39 +549,57 @@ final class SincroniaCalendarManager: ObservableObject {
         return newCal
     }
 
-    private func formatearDetallesCita(_ cita: Cita) -> (title: String, notes: String, location: String) {
-        let isOnline = cita.modalidad == .online
-        let link = (cita.linkReunion.isEmpty ? PerfilStorage.linkReunionVirtual : cita.linkReunion)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        let dir = PerfilStorage.direccionConsulta.trimmingCharacters(in: .whitespacesAndNewlines)
+    nonisolated static func formatearResumenEvento(
+        nombrePaciente: String,
+        modalidad: ModalidadAtencion,
+        linkReunion: String,
+        direccionConsulta: String,
+        privacidad: SincroniaCalendarPrivacyMode
+    ) -> (title: String, notes: String, location: String) {
+        let isOnline = modalidad == .online
+        let link = linkReunion.trimmingCharacters(in: .whitespacesAndNewlines)
+        let dir = direccionConsulta.trimmingCharacters(in: .whitespacesAndNewlines)
+        let nombreLimpio = nombrePaciente.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        switch privacyMode {
+        switch privacidad {
         case .detailed:
-            let title = "Sesión — \(cita.nombrePaciente) (\(cita.modalidad.rawValue))"
-            var lines = ["Modalidad: \(cita.modalidad.rawValue)"]
+            let pacDisplay = nombreLimpio.isEmpty ? "Paciente" : nombreLimpio
+            let title = "Sesión con \(pacDisplay)"
+            var lines = ["Modalidad: \(modalidad.rawValue)"]
             if isOnline && !link.isEmpty { lines.append("Enlace: \(link)") }
             else if !isOnline && !dir.isEmpty { lines.append("Dirección: \(dir)") }
             let loc = isOnline ? link : dir
             return (title, lines.joined(separator: "\n"), loc)
 
         case .initials:
-            let iniciales = cita.nombrePaciente
+            let iniciales = nombreLimpio
                 .split(separator: " ")
                 .prefix(4)
                 .compactMap { $0.first.map { "\($0.uppercased())." } }
                 .joined(separator: " ")
-            let title = "Sesión — \(iniciales.isEmpty ? "Paciente" : iniciales) (\(cita.modalidad.rawValue))"
-            let loc = isOnline ? link : dir
-            return (title, "Modalidad: \(cita.modalidad.rawValue)\nSincronizado desde Sincronía.", loc)
+            let title = "Sesión con \(iniciales.isEmpty ? "Paciente" : iniciales)"
+            // En modo iniciales no exponemos direcciones ni enlaces personales en el calendario externo.
+            return (title, "Sincronizado desde Sincronía.", "")
 
         case .privateOnly:
-            return ("Sesión clínica — Sincronía", "Horario ocupado registrado en Sincronía.", "")
+            return ("Ocupado", "", "")
         }
+    }
+
+    private func formatearDetallesCita(_ cita: Cita) -> (title: String, notes: String, location: String) {
+        let link = (cita.linkReunion.isEmpty ? PerfilStorage.linkReunionVirtual : cita.linkReunion)
+        return Self.formatearResumenEvento(
+            nombrePaciente: cita.nombrePaciente,
+            modalidad: cita.modalidad,
+            linkReunion: link,
+            direccionConsulta: PerfilStorage.direccionConsulta,
+            privacidad: privacyMode
+        )
     }
 
     private func formatearDetallesBloqueo(_ bloqueo: BloqueoAgenda) -> (title: String, notes: String) {
         if privacyMode == .privateOnly {
-            return ("Espacio no disponible — Sincronía", "Bloqueo horario registrado en Sincronía.")
+            return ("Ocupado", "")
         }
         let nota = bloqueo.nota.trimmingCharacters(in: .whitespacesAndNewlines)
         return ("Bloqueado — \(bloqueo.motivo)", nota.isEmpty ? "Bloqueo horario de Sincronía." : nota)
@@ -906,26 +924,17 @@ struct SincroniaConfiguracionCalendariosView: View {
     @State private var avisoMensaje = ""
     @State private var mostrarAviso = false
     @State private var mostrarAuthNube = false
+    @State private var expandirAdminGoogle = false
 
     var body: some View {
         Form {
             Section {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Label("Apple Calendar (iPhone / iCloud)", systemImage: "calendar.badge.checkmark")
-                            .font(.subheadline.bold())
-                            .foregroundStyle(TemaSalud.primario)
-                        Spacer()
-                        Text(calendarManager.appleCalendarEnabled && calendarManager.tienePermisoApple ? "Activo" : "Inactivo")
-                            .font(.caption2.bold())
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background((calendarManager.appleCalendarEnabled ? TemaSalud.exito : .secondary).opacity(0.14))
-                            .foregroundStyle(calendarManager.appleCalendarEnabled ? TemaSalud.exito : .secondary)
-                            .clipShape(Capsule())
-                    }
+                VStack(alignment: .leading, spacing: 6) {
+                    Label("Apple Calendar (iPhone / iCloud)", systemImage: "calendar.badge.checkmark")
+                        .font(.subheadline.bold())
+                        .foregroundStyle(TemaSalud.primario)
 
-                    Text("Crea un calendario llamado \"Sincronía\" directo en tu iPhone/iCloud y sincroniza tus citas y bloqueos al instante.")
+                    Text("Crea un calendario «Sincronía» en tu iPhone o iCloud y sincroniza tus citas y bloqueos.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -980,7 +989,7 @@ struct SincroniaConfiguracionCalendariosView: View {
                         .foregroundStyle(TemaSalud.alerta)
                 }
             } header: {
-                Text("Apple Calendar Nativo")
+                Text("Calendario de Apple")
             }
 
             Section {
@@ -988,92 +997,116 @@ struct SincroniaConfiguracionCalendariosView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Conecta Cuenta Sincronía para usar Google Calendar y tu enlace de calendario")
                             .font(.subheadline.bold())
-                        Text("La sincronización bidireccional con Google Calendar y la suscripción privada a otros calendarios funcionan a través de tu Cuenta Sincronía en la nube.")
+                        Text("La sincronización bidireccional con Google Calendar y la suscripción privada a otros calendarios funcionan con tu Cuenta Sincronía.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         Button {
                             mostrarAuthNube = true
                         } label: {
-                            Label("Iniciar Sesión en Cuenta Sincronía", systemImage: "person.crop.circle.badge.plus")
+                            Label("Iniciar sesión en Cuenta Sincronía", systemImage: "person.crop.circle.badge.plus")
                                 .font(.subheadline.bold())
                         }
                     }
                 } else if let status = calendarManager.cloudStatus {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Google Calendar")
-                                .font(.subheadline.bold())
-                            Text(status.googleConnected ? "Conectado: \(status.googleEmail)" : (status.googleCalendarConfigured ? "Aún no conectado" : "Requiere configuración"))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Text(status.googleConnected ? "Conectado" : "Sin conectar")
-                            .font(.caption2.bold())
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background((status.googleConnected ? TemaSalud.exito : Color.secondary).opacity(0.14))
-                            .foregroundStyle(status.googleConnected ? TemaSalud.exito : TemaSalud.advertencia)
-                            .clipShape(Capsule())
-                    }
-
                     if status.googleConnected {
-                        let editables = calendarManager.googleCalendars.filter { $0.accessRole == "owner" || $0.accessRole == "writer" }
-                        if !editables.isEmpty {
-                            Picker(
-                                "Calendario Google destino",
-                                selection: Binding(
-                                    get: { status.googleCalendarId },
-                                    set: { nuevoId in
-                                        let calName = editables.first(where: { $0.id == nuevoId })?.summary ?? nuevoId
+                        let necesitaRenovar = esErrorDePermisoGoogle(status.googleLastError)
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(status.googleEmail.isEmpty ? "Sincronización activa" : status.googleEmail)
+                                    .font(.subheadline.bold())
+                                if !status.googleCalendarName.isEmpty {
+                                    Text(status.googleCalendarName)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            Spacer()
+                            SincroniaPillBadge(
+                                texto: necesitaRenovar ? "Requiere permiso" : "Conectado",
+                                color: necesitaRenovar ? TemaSalud.advertencia : TemaSalud.exito
+                            )
+                        }
+
+                        if necesitaRenovar {
+                            Button("Volver a conectar") {
+                                Task { await calendarManager.conectarGoogleCalendarNativo() }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(TemaSalud.advertencia)
+                        }
+
+                        DisclosureGroup("Administrar conexión", isExpanded: $expandirAdminGoogle) {
+                            let editables = calendarManager.googleCalendars.filter { $0.accessRole == "owner" || $0.accessRole == "writer" }
+                            if !editables.isEmpty {
+                                Picker(
+                                    "Calendario destino",
+                                    selection: Binding(
+                                        get: { status.googleCalendarId },
+                                        set: { nuevoId in
+                                            let calName = editables.first(where: { $0.id == nuevoId })?.summary ?? nuevoId
+                                            Task {
+                                                await calendarManager.actualizarPreferenciasEnNube(
+                                                    context: context,
+                                                    googleCalendarId: nuevoId,
+                                                    googleCalendarName: calName
+                                                )
+                                            }
+                                        }
+                                    )
+                                ) {
+                                    ForEach(editables) { cal in
+                                        Text(cal.primary ? "\(cal.summary) (Principal)" : cal.summary).tag(cal.id)
+                                    }
+                                }
+                            }
+
+                            Toggle(
+                                "Lectura bidireccional (Google → Ocupado)",
+                                isOn: Binding(
+                                    get: { status.googleTwoWay },
+                                    set: { nuevo in
                                         Task {
                                             await calendarManager.actualizarPreferenciasEnNube(
                                                 context: context,
-                                                googleCalendarId: nuevoId,
-                                                googleCalendarName: calName
+                                                googleTwoWay: nuevo
                                             )
                                         }
                                     }
                                 )
-                            ) {
-                                ForEach(editables) { cal in
-                                    Text(cal.primary ? "\(cal.summary) (Principal)" : cal.summary).tag(cal.id)
-                                }
-                            }
-                        }
-
-                        Toggle(
-                            "Lectura bidireccional (Google → Ocupado)",
-                            isOn: Binding(
-                                get: { status.googleTwoWay },
-                                set: { nuevo in
-                                    Task {
-                                        await calendarManager.actualizarPreferenciasEnNube(
-                                            context: context,
-                                            googleTwoWay: nuevo
-                                        )
-                                    }
-                                }
                             )
-                        )
 
-                        Button {
-                            Task {
-                                await calendarManager.sincronizarGoogleAhora()
-                                avisoMensaje = calendarManager.ultimoErrorCloud ?? "Google Calendar sincronizado."
-                                mostrarAviso = true
+                            Button {
+                                Task {
+                                    await calendarManager.sincronizarGoogleAhora()
+                                    avisoMensaje = calendarManager.ultimoErrorCloud ?? "Google Calendar sincronizado."
+                                    mostrarAviso = true
+                                }
+                            } label: {
+                                Label("Sincronizar ahora", systemImage: "arrow.triangle.2.circlepath")
                             }
-                        } label: {
-                            Label("Sincronizar Google ahora", systemImage: "arrow.triangle.2.circlepath")
-                        }
-                        .disabled(calendarManager.cargandoCloud)
+                            .disabled(calendarManager.cargandoCloud)
 
-                        Button(role: .destructive) {
-                            Task { await calendarManager.desconectarGoogle() }
-                        } label: {
-                            Label("Desconectar Google Calendar", systemImage: "xmark.circle")
+                            Button(role: .destructive) {
+                                Task { await calendarManager.desconectarGoogle() }
+                            } label: {
+                                Label("Desconectar Google Calendar", systemImage: "xmark.circle")
+                            }
+                            .disabled(calendarManager.cargandoCloud)
                         }
-                        .disabled(calendarManager.cargandoCloud)
+
+                        if !status.googleLastError.isEmpty {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(status.googleLastError)
+                                    .font(.caption)
+                                    .foregroundStyle(TemaSalud.alerta)
+                                if !necesitaRenovar {
+                                    Button("Reintentar sincronización") {
+                                        Task { await calendarManager.sincronizarGoogleAhora() }
+                                    }
+                                    .font(.caption.weight(.semibold))
+                                }
+                            }
+                        }
                     } else {
                         Button {
                             Task {
@@ -1086,33 +1119,39 @@ struct SincroniaConfiguracionCalendariosView: View {
                         } label: {
                             HStack {
                                 Image(systemName: "link.badge.plus")
-                                Text(calendarManager.conectandoGoogle ? "Abriendo Google..." : "Conectar con Google Calendar")
+                                Text(calendarManager.conectandoGoogle ? "Abriendo Google..." : "Conectar calendario")
                                     .bold()
                             }
+                            .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
                         }
                         .disabled(calendarManager.conectandoGoogle || calendarManager.cargandoCloud)
                     }
-
-                    if !status.googleLastError.isEmpty {
-                        Text(status.googleLastError)
-                            .font(.caption)
-                            .foregroundStyle(TemaSalud.alerta)
-                    }
-                } else {
+                } else if calendarManager.cargandoCloud {
                     HStack(spacing: 8) {
                         ProgressView()
                         Text("Cargando estado de Google Calendar...")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
+                } else {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(calendarManager.ultimoErrorCloud ?? "No pudimos consultar el estado de Google Calendar.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Button("Reintentar") {
+                            Task { await calendarManager.cargarEstadoCalendarioNube() }
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
                 }
             } header: {
-                Text("Google Calendar (nube bidireccional)")
+                Text("Google Calendar")
             }
 
             if cloudManager.estaAutenticado, let status = calendarManager.cloudStatus {
-                Section("Tu agenda en otros calendarios") {
-                    Text("Enlace personal de solo lectura para mostrar automáticamente tus sesiones de Sincronía en Apple Calendar, Outlook u otra app de calendario, sin duplicar eventos.")
+                Section("Enlace privado para otros calendarios") {
+                    Text("Enlace de solo lectura para ver tus horarios de Sincronía en Outlook u otra app sin mostrar tu dirección privada en pantalla.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
 
@@ -1133,7 +1172,7 @@ struct SincroniaConfiguracionCalendariosView: View {
 
                     if status.feedEnabled, let webcalUrl = URL(string: status.feedUrlWebcal) {
                         Link(destination: webcalUrl) {
-                            Label("Suscribirse en Apple Calendar", systemImage: "calendar.badge.plus")
+                            Label("Suscribirse en Calendario de Apple", systemImage: "calendar.badge.plus")
                         }
                         Button {
                             UIPasteboard.general.string = status.feedUrlHttps
@@ -1157,7 +1196,7 @@ struct SincroniaConfiguracionCalendariosView: View {
 
             Section {
                 Picker(
-                    "Privacidad de pacientes",
+                    "¿Qué mostrar en otros calendarios?",
                     selection: Binding(
                         get: { calendarManager.privacyMode },
                         set: { modo in
@@ -1172,12 +1211,22 @@ struct SincroniaConfiguracionCalendariosView: View {
                     }
                 }
 
-                Text(calendarManager.privacyMode.descripcionCorta)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Vista previa en tu calendario externo:")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Text(vistaPreviaPrivacidad(calendarManager.privacyMode))
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(calendarManager.privacyMode.descripcionCorta)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 2)
 
                 Toggle(
-                    "Incluir bloqueos horarios en calendarios externos",
+                    "Incluir bloqueos horarios en otros calendarios",
                     isOn: Binding(
                         get: { calendarManager.includeBlocks },
                         set: { nuevo in
@@ -1189,6 +1238,8 @@ struct SincroniaConfiguracionCalendariosView: View {
                 )
             } header: {
                 Text("Privacidad y contenido")
+            } footer: {
+                Text("Aplica a Apple Calendar, Google Calendar y tu enlace privado para eventos creados o actualizados tras este cambio; los eventos ya sincronizados no cambian automáticamente hasta su próxima actualización.")
             }
 
             if !calendarManager.externalBusyEvents.isEmpty {
@@ -1216,6 +1267,21 @@ struct SincroniaConfiguracionCalendariosView: View {
         } message: {
             Text(avisoMensaje)
         }
+    }
+
+    private func esErrorDePermisoGoogle(_ msg: String) -> Bool {
+        let low = msg.lowercased()
+        return low.contains("permiso") || low.contains("revoked") || low.contains("token") || low.contains("expired") || low.contains("401") || low.contains("reconect")
+    }
+
+    private func vistaPreviaPrivacidad(_ modo: SincroniaCalendarPrivacyMode) -> String {
+        SincroniaCalendarManager.formatearResumenEvento(
+            nombrePaciente: "Andrea Pérez",
+            modalidad: .presencial,
+            linkReunion: "",
+            direccionConsulta: "",
+            privacidad: modo
+        ).title
     }
 }
 

@@ -94,6 +94,12 @@ enum PlantillaImportacionPacientesCatalogo {
             obligatorio: false,
             ejemplo: "carolina.diaz@ejemplo.cl",
             descripcion: "Correo donde se enviará la boleta del apoderado o tercero."
+        ),
+        .init(
+            nombreColumna: "Fecha de primera sesión",
+            obligatorio: false,
+            ejemplo: "14/03/2024",
+            descripcion: "Opcional. Formato DD/MM/AAAA (ej. 14/03/2024). Si queda vacía no inventa una fecha nueva."
         )
     ]
 }
@@ -154,7 +160,8 @@ struct PacienteBackup: Codable {
     var valorSesion: Int
     var modalidad: String
     var fechaRegistro: Date
-    var fechaPrimeraSesion: Date
+    var fechaPrimeraSesion: Date?
+    var fechaPrimeraSesionSinAntecedente: Bool? = nil
     var esActivo: Bool
     var esMenorDeEdad: Bool
     var parentescoApoderado: String
@@ -224,12 +231,39 @@ enum FormatoExportacionSincronia: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+enum ModoReporteAnalitica: String, CaseIterable, Identifiable {
+    case completo = "Informe completo"
+    case ingresos = "Informe de ingresos"
+    case personalizado = "Personalizar informe"
+
+    var id: String { rawValue }
+
+    var descripcion: String {
+        switch self {
+        case .completo:
+            return "Incluye resumen, evolución, deudas, modalidades, nombres y detalle por paciente."
+        case .ingresos:
+            return "Resumen financiero e ingresos por fecha, sin datos personales."
+        case .personalizado:
+            return "Elige las secciones exactas que deseas incluir."
+        }
+    }
+
+    var seccionesPorDefecto: Set<SeccionReporteAnalitica> {
+        switch self {
+        case .completo: return Set(SeccionReporteAnalitica.allCases)
+        case .ingresos: return [.resumenKPIs, .evolucionIngresos]
+        case .personalizado: return [.resumenKPIs, .evolucionIngresos]
+        }
+    }
+}
+
 enum SeccionReporteAnalitica: String, CaseIterable, Identifiable, Hashable {
-    case resumenKPIs = "Resumen Financiero (KPIs)"
-    case evolucionIngresos = "Evolución de Ingresos"
-    case montosPendientes = "Montos Pendientes por Paciente"
-    case modalidades = "Distribución por Modalidad"
-    case detallePagos = "Detalle de Pagos y Boletas SII"
+    case resumenKPIs = "Resumen financiero"
+    case evolucionIngresos = "Ingresos por fecha"
+    case montosPendientes = "Deudas por paciente"
+    case modalidades = "Sesiones presenciales y online"
+    case detallePagos = "Pagos y boletas"
 
     var id: String { rawValue }
 }
@@ -283,6 +317,11 @@ struct ContextoReporteAnalitica: Identifiable {
     var sesionesCanceladas: Int = 0
     var tasaCancelacionPct: Double = 0
     var promedioBrutoPorSesion: Int = 0
+    var retencionConfirmada: Int = 0
+    var retencionEstimada: Int = 0
+    var liquidoConfirmado: Int = 0
+    var liquidoEstimado: Int = 0
+    var tasasRetencionAplicadasBps: [Int] = []
 }
 
 // MARK: - Generador de Exportación y Restauración
@@ -467,16 +506,16 @@ enum GestorExportacionSincronia {
         case .pdf:
             let seccionesPDF = construirHojasPDFAnaliticas(contexto: contexto, secciones: secciones)
             let kpis: [(String, String)] = secciones.contains(.resumenKPIs) ? [
-                ("Total Ingresos (Bruto)", formatearPesos(contexto.totalBruto)),
-                ("Ingresos Líquidos", formatearPesos(contexto.totalLiquido)),
-                ("Ocupación Horaria", AnaliticaClinicaCalculator.formatearPorcentaje(contexto.ocupacionPct)),
-                ("Prom. por Sesión", formatearPesos(contexto.promedioBrutoPorSesion > 0 ? contexto.promedioBrutoPorSesion : contexto.valorPromedio)),
-                ("Sesiones Realizadas", "\(contexto.sesionesRealizadas)"),
-                ("Cancelación / Inasist.", AnaliticaClinicaCalculator.formatearPorcentaje(contexto.tasaCancelacionPct))
+                ("Total ingresos (bruto)", formatearPesos(contexto.totalBruto)),
+                ("Ingresos líquidos", formatearPesos(contexto.totalLiquido)),
+                ("Ocupación horaria", AnaliticaClinicaCalculator.formatearPorcentaje(contexto.ocupacionPct)),
+                ("Prom. por sesión", contexto.sesionesRealizadas == 0 ? "Sin datos" : formatearPesos(contexto.promedioBrutoPorSesion > 0 ? contexto.promedioBrutoPorSesion : contexto.valorPromedio)),
+                ("Sesiones realizadas", "\(contexto.sesionesRealizadas)"),
+                ("Cancelación / inasist.", AnaliticaClinicaCalculator.formatearPorcentaje(contexto.tasaCancelacionPct))
             ] : []
             let pdf = SincroniaPDFReportBuilder.generarPDF(
-                titulo: "Reporte Analítico Financiero",
-                subtitulo: "\(contexto.tituloPeriodo) • Vista \(contexto.granularidadTitulo)",
+                titulo: "Informe de Consulta",
+                subtitulo: "\(contexto.tituloPeriodo) • Exportado el \(formatearFechaEspanol(Date()))",
                 kpis: kpis,
                 secciones: seccionesPDF
             )
@@ -536,6 +575,7 @@ enum GestorExportacionSincronia {
                 modalidad: modal,
                 fechaRegistro: item.fechaRegistro,
                 fechaPrimeraSesion: item.fechaPrimeraSesion,
+                fechaPrimeraSesionSinAntecedente: item.fechaPrimeraSesionSinAntecedente ?? (item.fechaPrimeraSesion == nil),
                 esActivo: item.esActivo,
                 esMenorDeEdad: item.esMenorDeEdad,
                 parentescoApoderado: item.parentescoApoderado,
@@ -700,6 +740,7 @@ enum GestorExportacionSincronia {
                 modalidad: $0.modalidad.rawValue,
                 fechaRegistro: $0.fechaRegistro,
                 fechaPrimeraSesion: $0.fechaPrimeraSesion,
+                fechaPrimeraSesionSinAntecedente: $0.fechaPrimeraSesionSinAntecedente,
                 esActivo: $0.esActivo,
                 esMenorDeEdad: $0.esMenorDeEdad,
                 parentescoApoderado: $0.parentescoApoderado,
@@ -787,7 +828,7 @@ enum GestorExportacionSincronia {
                 receptor.correo,
                 p.esActivo ? "Activo" : "En Pausa / Alta",
                 fechaDiaFormatter.string(from: p.fechaRegistro),
-                fechaDiaFormatter.string(from: p.fechaPrimeraSesion),
+                (p.fechaPrimeraSesionSinAntecedente ? nil : p.fechaPrimeraSesion).map { fechaDiaFormatter.string(from: $0) } ?? "",
                 p.id.uuidString
             ]
             filas.append(cols.map(escaparCSV).joined(separator: ","))
@@ -945,28 +986,56 @@ enum GestorExportacionSincronia {
         let mapaPacientes = Dictionary(pacientes.map { ($0.id, $0) }, uniquingKeysWith: { actual, _ in actual })
         let pagosOrdenados = pagos.sorted { $0.fecha > $1.fecha }
         var totalBruto = 0
-        var totalRet = 0
+        var totalRetConfirmada = 0
+        var totalRetEstimada = 0
         var totalLiq = 0
+        var tasasSet: Set<Int> = []
         let filasPagos: [[CeldaReporteSincronia]] = pagosOrdenados.map { pago in
             let r = mapaPacientes[pago.pacienteID]?.receptorFiscal
-            let desglose = pago.desgloseTributario
-            totalBruto += desglose.bruto
-            totalRet += desglose.retencion
-            totalLiq += desglose.liquido
+            let det = pago.desgloseTributarioDetallado
+            totalBruto += det.bruto
+            if det.esConfirmado {
+                totalRetConfirmada += det.retencion
+            } else {
+                totalRetEstimada += det.retencion
+            }
+            if det.retencion > 0, let bps = det.tasaBasisPoints, bps > 0 {
+                tasasSet.insert(bps)
+            }
+            totalLiq += det.liquido
+            let estadoStr: String = {
+                if pago.boletaEmitida {
+                    return "Boleta Emitida"
+                }
+                return det.retencion > 0 ? "Pagado (Sin boleta · est.)" : "Pagado (Sin boleta)"
+            }()
             return [
                 .texto(fechaHoraLegibleFormatter.string(from: pago.fecha)),
                 .texto(pago.nombrePaciente),
                 .texto(r?.nombre ?? pago.nombrePaciente),
                 .texto(r?.rut ?? ""),
                 .texto(pago.medio),
-                .moneda(desglose.bruto),
-                .moneda(desglose.retencion),
-                .moneda(desglose.liquido),
-                .texto(pago.boletaEmitida ? "Boleta Emitida" : "Pagado (Sin Boleta)"),
+                .moneda(det.bruto),
+                .moneda(det.retencion),
+                .moneda(det.liquido),
+                .texto(estadoStr),
                 .texto(pago.folioBoleta.map { "N° \($0)" } ?? "-"),
                 .texto(pago.observacion)
             ]
         }
+        let tasaUnicaSufijo = tasasSet.count == 1 ? tasasSet.first.map { " (\(CalculadoraHonorarios.formatearTasaPorcentaje($0)))" } ?? "" : ""
+        var resumenPagosBackup: [(String, String)] = [
+            ("Total Bruto", formatearPesos(totalBruto))
+        ]
+        if totalRetConfirmada > 0 {
+            resumenPagosBackup.append(("Retención SII confirmada\(tasaUnicaSufijo)", formatearPesos(totalRetConfirmada)))
+        }
+        if totalRetEstimada > 0 {
+            resumenPagosBackup.append(("Retención / PPM estimado\(tasaUnicaSufijo)", formatearPesos(totalRetEstimada)))
+        } else if totalRetConfirmada == 0 {
+            resumenPagosBackup.append(("Retención SII", formatearPesos(0)))
+        }
+        resumenPagosBackup.append((totalRetEstimada > 0 && totalRetConfirmada == 0 ? "Total Líquido Estimado" : "Total Líquido", formatearPesos(totalLiq)))
         let hojaPagos = HojaReporteSincronia(
             nombreHoja: "Pagos y Boletas",
             tituloSeccion: "Registro de Pagos y Boletas SII",
@@ -978,18 +1047,14 @@ enum GestorExportacionSincronia {
                 .init("RUT Receptor", pesoPDF: 0.95),
                 .init("Medio", pesoPDF: 1.0),
                 .init("Bruto CLP", pesoPDF: 0.9),
-                .init("Ret. SII", pesoPDF: 0.8),
+                .init("Ret. / Est.", pesoPDF: 0.8),
                 .init("Líquido CLP", pesoPDF: 0.95),
                 .init("Estado SII", pesoPDF: 1.1),
                 .init("Folio", pesoPDF: 0.65),
                 .init("Observación", pesoPDF: 1.3)
             ],
             filas: filasPagos,
-            resumen: [
-                ("Total Bruto", formatearPesos(totalBruto)),
-                ("Total Retención SII", formatearPesos(totalRet)),
-                ("Total Líquido", formatearPesos(totalLiq))
-            ]
+            resumen: resumenPagosBackup
         )
 
         return [hojaContactos, hojaPagos]
@@ -1031,23 +1096,51 @@ enum GestorExportacionSincronia {
 
         let pagosOrdenados = pagos.sorted { $0.fecha > $1.fecha }
         var totalBruto = 0
-        var totalRet = 0
+        var totalRetConfirmada = 0
+        var totalRetEstimada = 0
         var totalLiq = 0
+        var tasasPDFSet: Set<Int> = []
         let filasPagos: [[CeldaReporteSincronia]] = pagosOrdenados.map { pago in
-            let desglose = pago.desgloseTributario
-            totalBruto += desglose.bruto
-            totalRet += desglose.retencion
-            totalLiq += desglose.liquido
+            let det = pago.desgloseTributarioDetallado
+            totalBruto += det.bruto
+            if det.esConfirmado {
+                totalRetConfirmada += det.retencion
+            } else {
+                totalRetEstimada += det.retencion
+            }
+            if det.retencion > 0, let bps = det.tasaBasisPoints, bps > 0 {
+                tasasPDFSet.insert(bps)
+            }
+            totalLiq += det.liquido
+            let estadoTexto: String = {
+                if pago.boletaEmitida {
+                    return pago.folioBoleta.map { "N° \($0)" } ?? "Emitida"
+                }
+                return det.retencion > 0 ? "Falta boleta (est.)" : "Falta boleta"
+            }()
             return [
                 .texto(fechaDiaFormatter.string(from: pago.fecha)),
                 .texto(pago.nombrePaciente),
                 .texto(pago.medio),
-                .moneda(desglose.bruto),
-                .moneda(desglose.retencion),
-                .moneda(desglose.liquido),
-                .texto(pago.boletaEmitida ? (pago.folioBoleta.map { "N° \($0)" } ?? "Emitida") : "Falta boleta")
+                .moneda(det.bruto),
+                .moneda(det.retencion),
+                .moneda(det.liquido),
+                .texto(estadoTexto)
             ]
         }
+        let tasaPDFSufijo = tasasPDFSet.count == 1 ? tasasPDFSet.first.map { " (\(CalculadoraHonorarios.formatearTasaPorcentaje($0)))" } ?? "" : ""
+        var resumenPDFPagos: [(String, String)] = [
+            ("Total Bruto", formatearPesos(totalBruto))
+        ]
+        if totalRetConfirmada > 0 {
+            resumenPDFPagos.append(("Retención SII confirmada\(tasaPDFSufijo)", formatearPesos(totalRetConfirmada)))
+        }
+        if totalRetEstimada > 0 {
+            resumenPDFPagos.append(("Retención / PPM estimado\(tasaPDFSufijo)", formatearPesos(totalRetEstimada)))
+        } else if totalRetConfirmada == 0 {
+            resumenPDFPagos.append(("Retención SII", formatearPesos(0)))
+        }
+        resumenPDFPagos.append((totalRetEstimada > 0 && totalRetConfirmada == 0 ? "Total Líquido Estimado" : "Total Líquido", formatearPesos(totalLiq)))
         let pdfPagos = HojaReporteSincronia(
             nombreHoja: "Pagos",
             tituloSeccion: "2. Registro de Pagos y Boletas SII",
@@ -1057,16 +1150,12 @@ enum GestorExportacionSincronia {
                 .init("Paciente", pesoPDF: 1.55),
                 .init("Medio de Pago", pesoPDF: 1.15),
                 .init("Bruto", pesoPDF: 0.85),
-                .init("Ret. SII", pesoPDF: 0.8),
+                .init("Ret. / Est.", pesoPDF: 0.8),
                 .init("Líquido", pesoPDF: 0.9),
                 .init("Estado / Folio", pesoPDF: 1.1)
             ],
             filas: filasPagos,
-            resumen: [
-                ("Total Bruto", formatearPesos(totalBruto)),
-                ("Retención SII", formatearPesos(totalRet)),
-                ("Total Líquido", formatearPesos(totalLiq))
-            ]
+            resumen: resumenPDFPagos
         )
         return [pdfContactos, pdfPagos]
     }
@@ -1081,26 +1170,62 @@ enum GestorExportacionSincronia {
             let promedioCelda: CeldaReporteSincronia = contexto.sesionesRealizadas == 0
                 ? .texto("Sin datos")
                 : .moneda(contexto.promedioBrutoPorSesion > 0 ? contexto.promedioBrutoPorSesion : contexto.valorPromedio)
+            let retConfVal: Int = {
+                if contexto.retencionConfirmada > 0 || contexto.retencionEstimada > 0 {
+                    return contexto.retencionConfirmada
+                }
+                return contexto.pagosPeriodo.filter { $0.boletaEmitida }.reduce(0) { $0 + $1.desgloseTributarioDetallado.retencion }
+            }()
+            let retEstVal: Int = {
+                if contexto.retencionConfirmada > 0 || contexto.retencionEstimada > 0 {
+                    return contexto.retencionEstimada
+                }
+                return contexto.pagosPeriodo.filter { !$0.boletaEmitida }.reduce(0) { $0 + $1.desgloseTributarioDetallado.retencion }
+            }()
+            let tasasAplicadas: [Int] = {
+                if !contexto.tasasRetencionAplicadasBps.isEmpty {
+                    return contexto.tasasRetencionAplicadasBps
+                }
+                return Array(Set(contexto.pagosPeriodo.compactMap {
+                    let d = $0.desgloseTributarioDetallado
+                    return d.retencion > 0 ? d.tasaBasisPoints : nil
+                }.filter { $0 > 0 })).sorted()
+            }()
+            let tasaPeriodoSufijo = tasasAplicadas.count == 1
+                ? " (\(CalculadoraHonorarios.formatearTasaPorcentaje(tasasAplicadas[0])))"
+                : ""
+            var filasResumenKPIs: [[CeldaReporteSincronia]] = [
+                [.texto("Ingresos recibidos (Bruto)"), .moneda(contexto.totalBruto)],
+                [.texto(retEstVal > 0 && retConfVal == 0 ? "Ingresos líquidos estimados" : "Ingresos líquidos"), .moneda(contexto.totalLiquido)]
+            ]
+            if retConfVal > 0 && retEstVal > 0 {
+                filasResumenKPIs.append([.texto("Retención SII confirmada\(tasaPeriodoSufijo)"), .moneda(retConfVal)])
+                filasResumenKPIs.append([.texto("Retención / PPM estimado\(tasaPeriodoSufijo)"), .moneda(retEstVal)])
+            } else if retConfVal > 0 {
+                filasResumenKPIs.append([.texto("Retención SII confirmada\(tasaPeriodoSufijo)"), .moneda(retConfVal)])
+            } else if retEstVal > 0 {
+                filasResumenKPIs.append([.texto("Retención / PPM estimado\(tasaPeriodoSufijo)"), .moneda(retEstVal)])
+            } else {
+                filasResumenKPIs.append([.texto("Retención SII"), .moneda(contexto.totalRetencion)])
+            }
+            filasResumenKPIs.append(contentsOf: [
+                [.texto("Pagos registrados"), .entero(contexto.totalPagosPeriodo)],
+                [.texto("Boletas emitidas"), .entero(contexto.boletasEmitidas)],
+                [.texto("Pagos pendientes de boleta"), .entero(max(0, contexto.totalPagosPeriodo - contexto.boletasEmitidas))],
+                [.texto("Promedio por sesión realizada"), promedioCelda],
+                [.texto("Sesiones realizadas"), .entero(contexto.sesionesRealizadas)],
+                [.texto("Horas atendidas"), .texto(AnaliticaClinicaCalculator.formatearDuracionMinutos(Int((contexto.horasRealizadas * 60.0).rounded())))],
+                [.texto("Horas disponibles en el período"), .texto(AnaliticaClinicaCalculator.formatearDuracionMinutos(Int((contexto.horasDisponibles * 60.0).rounded())))],
+                [.texto("Ocupación"), .texto(AnaliticaClinicaCalculator.formatearPorcentaje(contexto.ocupacionPct))],
+                [.texto("Cancelaciones e inasistencias"), .entero(contexto.sesionesCanceladas)],
+                [.texto("Tasa de cancelación e inasistencia"), .texto(AnaliticaClinicaCalculator.formatearPorcentaje(contexto.tasaCancelacionPct))]
+            ])
             hojas.append(HojaReporteSincronia(
-                nombreHoja: "Resumen KPIs",
+                nombreHoja: "Resumen financiero",
                 tituloSeccion: "Resumen financiero — \(contexto.tituloPeriodo)",
-                subtitulo: "Vista \(contexto.granularidadTitulo)",
+                subtitulo: contexto.tituloPeriodo,
                 columnas: [.init("Indicador", pesoPDF: 1.8), .init("Valor", pesoPDF: 1.2)],
-                filas: [
-                    [.texto("Ingresos recibidos (Bruto)"), .moneda(contexto.totalBruto)],
-                    [.texto("Ingresos líquidos"), .moneda(contexto.totalLiquido)],
-                    [.texto("Retención SII"), .moneda(contexto.totalRetencion)],
-                    [.texto("Pagos registrados"), .entero(contexto.totalPagosPeriodo)],
-                    [.texto("Boletas emitidas"), .entero(contexto.boletasEmitidas)],
-                    [.texto("Boletas pendientes de emitir"), .entero(max(0, contexto.totalPagosPeriodo - contexto.boletasEmitidas))],
-                    [.texto("Promedio por sesión realizada"), promedioCelda],
-                    [.texto("Sesiones realizadas"), .entero(contexto.sesionesRealizadas)],
-                    [.texto("Horas atendidas"), .texto("\(AnaliticaClinicaCalculator.formatearHoras(contexto.horasRealizadas)) hrs")],
-                    [.texto("Horas disponibles en el período"), .texto("\(AnaliticaClinicaCalculator.formatearHoras(contexto.horasDisponibles)) hrs")],
-                    [.texto("Ocupación"), .texto(AnaliticaClinicaCalculator.formatearPorcentaje(contexto.ocupacionPct))],
-                    [.texto("Cancelaciones e inasistencias"), .entero(contexto.sesionesCanceladas)],
-                    [.texto("Tasa de cancelación e inasistencia"), .texto(AnaliticaClinicaCalculator.formatearPorcentaje(contexto.tasaCancelacionPct))]
-                ],
+                filas: filasResumenKPIs,
                 resumen: []
             ))
         }
@@ -1110,16 +1235,16 @@ enum GestorExportacionSincronia {
                 [.texto(item.etiqueta), .entero(item.cantidadPagos), .moneda(item.montoLiquido)]
             }
             hojas.append(HojaReporteSincronia(
-                nombreHoja: "Evolucion Ingresos",
-                tituloSeccion: "Evolución de Ingresos (\(contexto.granularidadTitulo))",
+                nombreHoja: "Ingresos por fecha",
+                tituloSeccion: "Ingresos por fecha",
                 subtitulo: contexto.tituloPeriodo,
                 columnas: [
                     .init("Subperíodo", pesoPDF: 1.4),
                     .init("Pagos", pesoPDF: 0.7),
-                    .init("Total Ingresos (CLP)", pesoPDF: 1.1)
+                    .init("Total ingresos (CLP)", pesoPDF: 1.1)
                 ],
                 filas: filas,
-                resumen: [("Total período", formatearPesos(contexto.evolucion.reduce(0) { $0 + $1.montoLiquido }))]
+                resumen: [("Total del período", formatearPesos(contexto.evolucion.reduce(0) { $0 + $1.montoLiquido }))]
             ))
         }
 
@@ -1128,38 +1253,32 @@ enum GestorExportacionSincronia {
                 [
                     .texto(p.nombrePaciente),
                     .entero(p.sesionesRealizadas),
-                    .moneda(p.montoRealizadas),
-                    .entero(p.sesionesAgendadas),
-                    .moneda(p.montoAgendadas),
-                    .moneda(p.total)
+                    .moneda(p.montoRealizadas)
                 ]
             }
             hojas.append(HojaReporteSincronia(
-                nombreHoja: "Montos Pendientes",
-                tituloSeccion: "Montos Pendientes de Pago por Paciente",
-                subtitulo: "Sesiones sin pago registrado al día de hoy",
+                nombreHoja: "Deudas por paciente",
+                tituloSeccion: "Deudas por paciente",
+                subtitulo: "Alcance histórico (Todas las fechas) · Sesiones realizadas sin pago completo",
                 columnas: [
-                    .init("Paciente", pesoPDF: 1.7),
-                    .init("Realiz.", pesoPDF: 0.65),
-                    .init("Deuda Realiz.", pesoPDF: 1.0),
-                    .init("Agend.", pesoPDF: 0.65),
-                    .init("Por Agendar", pesoPDF: 1.0),
-                    .init("Total Pendiente", pesoPDF: 1.1)
+                    .init("Paciente", pesoPDF: 1.8),
+                    .init("Sesiones pendientes", pesoPDF: 0.9),
+                    .init("Por cobrar (CLP)", pesoPDF: 1.1)
                 ],
                 filas: filas,
                 resumen: [
-                    ("Ya realizadas impagas", formatearPesos(contexto.montoPendienteRealizadas)),
-                    ("Agendadas por cobrar", formatearPesos(contexto.montoPendienteAgendadas)),
-                    ("Total pendiente", formatearPesos(contexto.montoPendienteRealizadas + contexto.montoPendienteAgendadas))
+                    ("Total por cobrar a hoy (Todas las fechas)", formatearPesos(contexto.montoPendienteRealizadas))
                 ]
             ))
         }
 
         if secciones.contains(.modalidades) {
             let totalMod = contexto.sesionesPresenciales + contexto.sesionesOnline
+            let pctPres = totalMod > 0 ? AnaliticaClinicaCalculator.formatearPorcentaje(Double(contexto.sesionesPresenciales) / Double(totalMod) * 100.0) : "0 %"
+            let pctOnline = totalMod > 0 ? AnaliticaClinicaCalculator.formatearPorcentaje(Double(contexto.sesionesOnline) / Double(totalMod) * 100.0) : "0 %"
             hojas.append(HojaReporteSincronia(
-                nombreHoja: "Modalidades",
-                tituloSeccion: "Distribución por modalidad",
+                nombreHoja: "Sesiones y modalidad",
+                tituloSeccion: "Sesiones presenciales y online",
                 subtitulo: contexto.tituloPeriodo,
                 columnas: [
                     .init("Modalidad", pesoPDF: 1.5),
@@ -1170,12 +1289,12 @@ enum GestorExportacionSincronia {
                     [
                         .texto("Presencial"),
                         .entero(contexto.sesionesPresenciales),
-                        .texto(totalMod > 0 ? "\(Int((Double(contexto.sesionesPresenciales) / Double(totalMod) * 100).rounded()))%" : "0%")
+                        .texto(pctPres)
                     ],
                     [
                         .texto("Online"),
                         .entero(contexto.sesionesOnline),
-                        .texto(totalMod > 0 ? "\(Int((Double(contexto.sesionesOnline) / Double(totalMod) * 100).rounded()))%" : "0%")
+                        .texto(pctOnline)
                     ]
                 ],
                 resumen: [("Total realizadas", "\(totalMod)")]
@@ -1185,40 +1304,69 @@ enum GestorExportacionSincronia {
         if secciones.contains(.detallePagos) {
             let mapaPacientes = Dictionary(contexto.pacientes.map { ($0.id, $0) }, uniquingKeysWith: { actual, _ in actual })
             let pagosOrdenados = contexto.pagosPeriodo.sorted { $0.fecha > $1.fecha }
+            var retConfDetalle = 0
+            var retEstDetalle = 0
+            var tasasDetSet: Set<Int> = []
             let filas: [[CeldaReporteSincronia]] = pagosOrdenados.map { pago in
-                let d = pago.desgloseTributario
+                let det = pago.desgloseTributarioDetallado
+                if det.esConfirmado {
+                    retConfDetalle += det.retencion
+                } else {
+                    retEstDetalle += det.retencion
+                }
+                if det.retencion > 0, let bps = det.tasaBasisPoints, bps > 0 {
+                    tasasDetSet.insert(bps)
+                }
                 let r = mapaPacientes[pago.pacienteID]?.receptorFiscal
+                let estadoBoleta: String = {
+                    if pago.boletaEmitida {
+                        return pago.folioBoleta.map { "N° \(String($0))" } ?? "Emitida"
+                    }
+                    return det.retencion > 0 ? "Por emitir (est.)" : "Por emitir"
+                }()
                 return [
                     .texto(fechaDiaFormatter.string(from: pago.fecha)),
                     .texto(pago.nombrePaciente),
                     .texto(r?.rut ?? ""),
                     .texto(pago.medio),
-                    .moneda(d.bruto),
-                    .moneda(d.retencion),
-                    .moneda(d.liquido),
-                    .texto(pago.boletaEmitida ? (pago.folioBoleta.map { "N° \($0)" } ?? "Emitida") : "Por emitir")
+                    .moneda(det.bruto),
+                    .moneda(det.retencion),
+                    .moneda(det.liquido),
+                    .texto(estadoBoleta)
                 ]
             }
+            let retConfMostrada = contexto.retencionConfirmada > 0 || contexto.retencionEstimada > 0 ? contexto.retencionConfirmada : retConfDetalle
+            let retEstMostrada = contexto.retencionConfirmada > 0 || contexto.retencionEstimada > 0 ? contexto.retencionEstimada : retEstDetalle
+            let tasasDetList = !contexto.tasasRetencionAplicadasBps.isEmpty ? contexto.tasasRetencionAplicadasBps : tasasDetSet.sorted()
+            let tasaDetSufijo = tasasDetList.count == 1 ? " (\(CalculadoraHonorarios.formatearTasaPorcentaje(tasasDetList[0])))" : ""
+            var resumenDetalle: [(String, String)] = [
+                ("Bruto del período", formatearPesos(contexto.totalBruto))
+            ]
+            if retConfMostrada > 0 {
+                resumenDetalle.append(("Retención SII confirmada\(tasaDetSufijo)", formatearPesos(retConfMostrada)))
+            }
+            if retEstMostrada > 0 {
+                resumenDetalle.append(("Retención / PPM estimado\(tasaDetSufijo)", formatearPesos(retEstMostrada)))
+            } else if retConfMostrada == 0 {
+                resumenDetalle.append(("Retención SII", formatearPesos(contexto.totalRetencion)))
+            }
+            resumenDetalle.append((retEstMostrada > 0 && retConfMostrada == 0 ? "Líquido estimado del período" : "Líquido del período", formatearPesos(contexto.totalLiquido)))
             hojas.append(HojaReporteSincronia(
-                nombreHoja: "Pagos del Periodo",
-                tituloSeccion: "Detalle de pagos y boletas del período",
+                nombreHoja: "Pagos y boletas",
+                tituloSeccion: "Pagos y boletas",
                 subtitulo: "\(SincroniaFormato.plural(pagosOrdenados.count, "movimiento", "movimientos")) en \(contexto.tituloPeriodo)",
                 columnas: [
                     .init("Fecha", pesoPDF: 0.9),
                     .init("Paciente", pesoPDF: 1.5),
-                    .init("RUT BHE", pesoPDF: 0.95),
-                    .init("Medio", pesoPDF: 1.0),
+                    .init("RUT receptor", pesoPDF: 0.95),
+                    .init("Forma de pago", pesoPDF: 1.0),
                     .init("Bruto", pesoPDF: 0.85),
-                    .init("Ret. SII", pesoPDF: 0.8),
+                    .init("Ret. / Est.", pesoPDF: 0.8),
                     .init("Líquido", pesoPDF: 0.9),
-                    .init("Estado SII", pesoPDF: 1.0)
+                    .init("Estado boleta", pesoPDF: 1.0)
                 ],
                 filas: filas,
-                resumen: [
-                    ("Bruto del período", formatearPesos(contexto.totalBruto)),
-                    ("Retención SII", formatearPesos(contexto.totalRetencion)),
-                    ("Líquido del período", formatearPesos(contexto.totalLiquido))
-                ]
+                resumen: resumenDetalle
             ))
         }
 
@@ -2259,16 +2407,18 @@ struct ExportarRespaldoView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Exportar Todo (JSON + 3 Excel/CSV)")
                                 .font(.subheadline.bold())
+                                .multilineTextAlignment(.leading)
                             Text("Guarda en Archivos, iCloud Drive, Drive o AirDrop")
                                 .font(.caption2)
-                                .opacity(0.9)
+                                .multilineTextAlignment(.leading)
+                                .opacity(0.95)
                         }
                         Spacer()
                     }
                     .foregroundStyle(.white)
                     .padding(12)
-                    .background(TemaSalud.gradienteSalud)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .background(TemaSalud.primarioFondo)
+                    .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
                 }
                 .buttonStyle(.borderless)
             }
@@ -2290,7 +2440,7 @@ struct ExportarRespaldoView: View {
                 )
                 botonExportarFila(
                     titulo: "Cobros y Boletas SII (.csv / Excel)",
-                    subtitulo: "Montos brutos, retención 15,25%, folios y PDFs",
+                    subtitulo: "Montos brutos, retención SII aplicable, folios y PDFs",
                     icono: "doc.text.fill",
                     color: TemaSalud.exito,
                     formato: .pagosCSV
@@ -2436,7 +2586,12 @@ struct ExportarReporteAnaliticasView: View {
     let contexto: ContextoReporteAnalitica
     @Environment(\.dismiss) private var dismiss
 
-    @State private var seccionesSeleccionadas: Set<SeccionReporteAnalitica> = Set(SeccionReporteAnalitica.allCases)
+    private static let keyModoGuardado = "reporte_analitica_modo_v1"
+    private static let keyCustomSecciones = "reporte_analitica_secciones_custom_v1"
+    private static let keyFormatoGuardado = "reporte_analitica_formato_v1"
+
+    @State private var modoInforme: ModoReporteAnalitica = .ingresos
+    @State private var seccionesSeleccionadas: Set<SeccionReporteAnalitica> = ModoReporteAnalitica.ingresos.seccionesPorDefecto
     @State private var formato: FormatoReporteAnalitica = .pdf
     @State private var archivoCompartir: ArchivoCompartirSincronia?
     @State private var mensajeError = ""
@@ -2453,7 +2608,7 @@ struct ExportarReporteAnaliticasView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(contexto.tituloPeriodo)
                             .font(.subheadline.bold())
-                        Text("Vista \(contexto.granularidadTitulo.lowercased()) · \(SincroniaFormato.plural(contexto.totalPagosPeriodo, "pago", "pagos")) · \(SincroniaFormato.pesos(contexto.totalBruto)) (\(SincroniaFormato.pesos(contexto.totalLiquido)) líquido)")
+                        Text("\(SincroniaFormato.plural(contexto.totalPagosPeriodo, "pago", "pagos")) · \(SincroniaFormato.pesos(contexto.totalBruto)) (\(SincroniaFormato.pesos(contexto.totalLiquido)) líquido)")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -2461,87 +2616,132 @@ struct ExportarReporteAnaliticasView: View {
                 }
 
                 Section {
-                    ForEach(SeccionReporteAnalitica.allCases) { seccion in
-                        let activa = seccionesSeleccionadas.contains(seccion)
+                    ForEach(ModoReporteAnalitica.allCases) { modo in
+                        let activo = modoInforme == modo
                         Button {
-                            if activa {
-                                seccionesSeleccionadas.remove(seccion)
-                            } else {
-                                seccionesSeleccionadas.insert(seccion)
-                            }
+                            seleccionarModo(modo)
                         } label: {
                             HStack(spacing: 12) {
-                                Image(systemName: activa ? "checkmark.circle.fill" : "circle")
+                                Image(systemName: activo ? "largecircle.fill.circle" : "circle")
                                     .font(.title3)
-                                    .foregroundStyle(activa ? TemaSalud.primario : .secondary)
-
+                                    .foregroundStyle(activo ? TemaSalud.primario : .secondary)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(seccion.rawValue)
+                                    Text(modo.rawValue)
                                         .font(.subheadline.weight(.semibold))
                                         .foregroundStyle(.primary)
-                                    Text(descripcionSeccion(seccion))
+                                    Text(modo.descripcion)
                                         .font(.caption2)
                                         .foregroundStyle(.secondary)
                                 }
-                                Spacer(minLength: 4)
+                                Spacer()
                             }
+                            .frame(minHeight: 44)
                             .contentShape(Rectangle())
-                            .padding(.vertical, 2)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityAddTraits(activo ? .isSelected : [])
                     }
                 } header: {
-                    HStack {
-                        Text("Datos a Incluir")
-                        Spacer()
-                        Button(todasMarcadas ? "Desmarcar todo" : "Marcar todo") {
-                            if todasMarcadas {
-                                seccionesSeleccionadas.removeAll()
-                            } else {
-                                seccionesSeleccionadas = Set(SeccionReporteAnalitica.allCases)
-                            }
-                        }
-                        .font(.caption.bold())
-                        .textCase(nil)
-                    }
-                } footer: {
-                    Text("Selecciona una o más secciones para incluir en tu archivo exportado.")
-                        .font(.caption2)
+                    Text("Contenido")
                 }
 
-                Section("Formato de Salida") {
-                    Picker("Formato", selection: $formato) {
+                if modoInforme == .personalizado {
+                    Section {
+                        ForEach(SeccionReporteAnalitica.allCases) { seccion in
+                            let activa = seccionesSeleccionadas.contains(seccion)
+                            Button {
+                                if activa {
+                                    seccionesSeleccionadas.remove(seccion)
+                                } else {
+                                    seccionesSeleccionadas.insert(seccion)
+                                }
+                                persistirPreferencia()
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: activa ? "checkmark.circle.fill" : "circle")
+                                        .font(.title3)
+                                        .foregroundStyle(activa ? TemaSalud.primario : .secondary)
+
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(seccion.rawValue)
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(.primary)
+                                        Text(descripcionSeccion(seccion))
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer(minLength: 4)
+                                }
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(activa ? .isSelected : [])
+                        }
+                    } header: {
+                        HStack {
+                            Text("Secciones del archivo")
+                            Spacer()
+                            Button(todasMarcadas ? "Desmarcar todo" : "Marcar todo") {
+                                if todasMarcadas {
+                                    seccionesSeleccionadas.removeAll()
+                                } else {
+                                    seccionesSeleccionadas = Set(SeccionReporteAnalitica.allCases)
+                                }
+                                persistirPreferencia()
+                            }
+                            .font(.caption.bold())
+                            .textCase(nil)
+                        }
+                    } footer: {
+                        if seccionesSeleccionadas.contains(.montosPendientes) {
+                            Text("Nota: «Deudas por paciente» incluye el saldo histórico de todas las fechas, no solo el del período seleccionado.")
+                                .font(.caption2)
+                        }
+                    }
+                }
+
+                Section("Formato del archivo") {
+                    Picker("Formato del archivo", selection: $formato) {
                         ForEach(FormatoReporteAnalitica.allCases) { opcion in
                             Text(opcion.rawValue).tag(opcion)
                         }
                     }
                     .pickerStyle(.segmented)
+                    .onChange(of: formato) { _, _ in
+                        persistirPreferencia()
+                    }
                 }
 
                 Section {
+                    if seccionesSeleccionadas.isEmpty {
+                        Label("Elige al menos una sección", systemImage: "exclamationmark.circle")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(TemaSalud.advertencia)
+                    }
+
                     Button {
                         generarYCompartir()
                     } label: {
-                        HStack {
-                            Spacer()
-                            Label(
-                                formato == .excel ? "Exportar en Excel (.xlsx)" : "Exportar en PDF",
-                                systemImage: formato == .excel ? "tablecells.badge.ellipsis" : "doc.richtext"
-                            )
-                            .font(.subheadline.bold())
-                            Spacer()
-                        }
+                        Label(
+                            formato == .excel ? "Exportar Excel" : "Exportar PDF",
+                            systemImage: formato == .excel ? "tablecells.badge.ellipsis" : "doc.richtext"
+                        )
                     }
+                    .buttonStyle(SincroniaPrimaryButtonStyle())
                     .disabled(seccionesSeleccionadas.isEmpty)
+                    .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                    .listRowBackground(Color.clear)
                 }
             }
-            .navigationTitle("Exportar Reporte")
+            .navigationTitle("Exportar informe")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Cerrar") { dismiss() }
                 }
             }
+            .onAppear { cargarPreferenciaGuardada() }
             .sheet(item: $archivoCompartir) { paquete in
                 ActivityShareSheet(items: paquete.urls)
             }
@@ -2553,18 +2753,56 @@ struct ExportarReporteAnaliticasView: View {
         }
     }
 
+    private func seleccionarModo(_ nuevoModo: ModoReporteAnalitica) {
+        modoInforme = nuevoModo
+        switch nuevoModo {
+        case .completo:
+            seccionesSeleccionadas = Set(SeccionReporteAnalitica.allCases)
+        case .ingresos:
+            seccionesSeleccionadas = [.resumenKPIs, .evolucionIngresos]
+        case .personalizado:
+            if let guardadas = UserDefaults.standard.stringArray(forKey: Self.keyCustomSecciones) {
+                let restauradas = Set(guardadas.compactMap(SeccionReporteAnalitica.init(rawValue:)))
+                seccionesSeleccionadas = restauradas.isEmpty ? ModoReporteAnalitica.ingresos.seccionesPorDefecto : restauradas
+            }
+        }
+        persistirPreferencia()
+    }
+
+    private func cargarPreferenciaGuardada() {
+        if let fRaw = UserDefaults.standard.string(forKey: Self.keyFormatoGuardado),
+           let f = FormatoReporteAnalitica(rawValue: fRaw) {
+            formato = f
+        }
+        if let rawModo = UserDefaults.standard.string(forKey: Self.keyModoGuardado),
+           let m = ModoReporteAnalitica(rawValue: rawModo) {
+            seleccionarModo(m)
+        } else {
+            modoInforme = .ingresos
+            seccionesSeleccionadas = ModoReporteAnalitica.ingresos.seccionesPorDefecto
+        }
+    }
+
+    private func persistirPreferencia() {
+        UserDefaults.standard.set(modoInforme.rawValue, forKey: Self.keyModoGuardado)
+        UserDefaults.standard.set(formato.rawValue, forKey: Self.keyFormatoGuardado)
+        if modoInforme == .personalizado {
+            UserDefaults.standard.set(seccionesSeleccionadas.map(\.rawValue), forKey: Self.keyCustomSecciones)
+        }
+    }
+
     private func descripcionSeccion(_ seccion: SeccionReporteAnalitica) -> String {
         switch seccion {
         case .resumenKPIs:
             return "Ingresos recibidos, líquidos, retención SII y actividad clínica."
         case .evolucionIngresos:
-            return "Tabla temporal con ingresos y cantidad de pagos (\(SincroniaFormato.plural(contexto.evolucion.count, "fila", "filas")))."
+            return "Ingresos recibidos por fecha dentro del período elegido."
         case .montosPendientes:
-            return "Saldos pendientes por cobrar por paciente (\(SincroniaFormato.plural(contexto.pendientes.count, "paciente", "pacientes")))."
+            return "Deudas históricas de todas las fechas (\(SincroniaFormato.plural(contexto.pendientes.count, "paciente", "pacientes")))."
         case .modalidades:
-            return "Comparativa entre sesiones realizadas presenciales y online."
+            return "Sesiones realizadas presenciales y online en el período."
         case .detallePagos:
-            return "Listado individual de pagos, paciente, folio SII y estado (\(SincroniaFormato.plural(contexto.totalPagosPeriodo, "pago", "pagos")))."
+            return "Detalle nominal de pagos, paciente, folio y estado (\(SincroniaFormato.plural(contexto.totalPagosPeriodo, "pago", "pagos")))."
         }
     }
 
@@ -2574,7 +2812,12 @@ struct ExportarReporteAnaliticasView: View {
             mostrarError = true
             return
         }
-        guard !seccionesSeleccionadas.isEmpty else { return }
+        guard !seccionesSeleccionadas.isEmpty else {
+            mensajeError = "Elige al menos una sección"
+            mostrarError = true
+            return
+        }
+        persistirPreferencia()
         do {
             let urls = try GestorExportacionSincronia.generarReporteAnaliticas(
                 contexto: contexto,

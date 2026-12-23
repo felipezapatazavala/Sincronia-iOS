@@ -109,12 +109,7 @@ struct PantallaBienvenidaOnboardingView: View {
             }
             .sheet(isPresented: $mostrarBookingSheet) {
                 NavigationStack {
-                    SincroniaBookingConfigView()
-                        .toolbar {
-                            ToolbarItem(placement: .topBarTrailing) {
-                                Button("Listo") { mostrarBookingSheet = false }
-                            }
-                        }
+                    SincroniaAgendaOnlineModularView(mostrarBotonCerrar: true)
                 }
             }
             .sheet(isPresented: $mostrarNuevoPacienteSheet) {
@@ -145,100 +140,76 @@ struct PantallaBienvenidaOnboardingView: View {
     }
 
     private var vistaGateBienvenidaInicial: some View {
-        VStack(spacing: 24) {
-            Spacer()
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 24) {
+                Spacer(minLength: 28)
 
-            VStack(spacing: 12) {
-                Image(systemName: "infinity")
-                    .font(.system(size: 56, weight: .bold))
-                    .foregroundStyle(
-                        LinearGradient(
-                            colors: [TemaSalud.primario, Color(red: 0.92, green: 0.28, blue: 0.60)],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                    )
+                VStack(spacing: 14) {
+                    Image("AppIcon-Master")
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 84, height: 84)
+                        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        .shadow(color: TemaSalud.primario.opacity(0.22), radius: 10, y: 4)
 
-                Text("Bienvenido a Sincronía")
-                    .font(.largeTitle.bold())
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.primary)
+                    Text("Bienvenido a Sincronía")
+                        .font(.largeTitle.bold())
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(.primary)
 
-                Text("Todo lo que necesitas para administrar tu consulta.")
-                    .font(.body)
+                    Text("Tu agenda, tus pagos y tus boletas en un solo lugar")
+                        .font(.body)
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 12)
+                }
+
+                VStack(spacing: 12) {
+                    Button {
+                        withAnimation(.snappy(duration: 0.24)) {
+                            mostrarGateBienvenida = false
+                        }
+                    } label: {
+                        Text("Configurar mi consulta")
+                    }
+                    .buttonStyle(SincroniaPrimaryButtonStyle())
+
+                    if cloudManager.estaAutenticado {
+                        HStack(spacing: 8) {
+                            Image(systemName: "checkmark.seal.fill")
+                                .foregroundStyle(TemaSalud.exito)
+                            Text("Sesión iniciada: \(cloudManager.email)")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.vertical, 6)
+                    } else {
+                        Button {
+                            mostrarLoginSheet = true
+                        } label: {
+                            Label("Iniciar sesión", systemImage: "person.crop.circle.badge.checkmark")
+                        }
+                        .buttonStyle(SincroniaSecondaryButtonStyle())
+                    }
+
+                    Button("Configurar después") {
+                        finalizarAsistente()
+                    }
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .frame(minHeight: 44)
+                }
+
+                Text("Plan Esencial es gratis ($0) para siempre. Al crear tu cuenta recibes una única prueba gratis de 30 días de Sincronía PRO.")
+                    .font(.footnote)
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 12)
+
+                Spacer(minLength: 20)
             }
-
-            VStack(spacing: 14) {
-                Button {
-                    withAnimation(.snappy(duration: 0.24)) {
-                        mostrarGateBienvenida = false
-                    }
-                } label: {
-                    VStack(spacing: 4) {
-                        Text("Configurar mi consulta")
-                            .font(.headline.bold())
-                            .foregroundStyle(.white)
-                        Text("Comienza tu experiencia profesional")
-                            .font(.subheadline)
-                            .foregroundStyle(.white.opacity(0.92))
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 18)
-                    .padding(.horizontal, 16)
-                    .background(TemaSalud.gradienteSalud)
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .shadow(color: TemaSalud.primario.opacity(0.28), radius: 10, y: 4)
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    mostrarLoginSheet = true
-                } label: {
-                    VStack(spacing: 4) {
-                        HStack(spacing: 7) {
-                            Image(systemName: "person.crop.circle.badge.checkmark")
-                                .font(.headline)
-                            Text("Ya tengo cuenta · Iniciar sesión")
-                                .font(.headline.bold())
-                        }
-                        .foregroundStyle(TemaSalud.primario)
-
-                        Text("Sincroniza tu consulta entre iPhone y Web")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 18)
-                    .padding(.horizontal, 16)
-                    .background(TemaSalud.tarjeta)
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .strokeBorder(Color.secondary.opacity(0.22), lineWidth: 1)
-                    )
-                }
-                .buttonStyle(.plain)
-
-                Button("Omitir y configurar después") {
-                    finalizarAsistente()
-                }
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(.secondary)
-                .padding(.top, 4)
-            }
-
-            Text("Comienza gratis en Plan Esencial ($0) y recibe 30 días de prueba PRO al crear cuenta.")
-                .font(.footnote)
-                .multilineTextAlignment(.center)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 16)
-
-            Spacer()
+            .padding(.horizontal, 20)
         }
-        .padding(.horizontal, 20)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(TemaSalud.fondoSuave)
         .toolbar(.hidden, for: .navigationBar)
@@ -272,7 +243,7 @@ struct PantallaBienvenidaOnboardingView: View {
     private var tituloPasoActual: String {
         switch pasoActual {
         case 0: return "Bienvenida y Cuenta"
-        case 1: return "Tu Perfil Clínico"
+        case 1: return "Tu perfil profesional"
         case 2: return "Agenda y Reservas"
         case 3: return "Cobros y SII"
         default: return "Pacientes y Listo"
@@ -379,14 +350,14 @@ struct PantallaBienvenidaOnboardingView: View {
     private var pasoPerfilYModalidad: some View {
         VStack(spacing: 14) {
             SincroniaSeccionCard {
-                Text("Tu Identidad Clínica")
+                Text("Tu perfil profesional")
                     .font(.headline)
                 Text("Estos datos aparecen en tu firma de mensajes, recordatorios e historial.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
 
                 campoOnboarding("Nombre completo", placeholder: "Ej: Dra. Camila Rojas", text: $nombre)
-                campoOnboarding("Especialidad / Profesión", placeholder: "Ej: Psicología Clínica, Fonoaudiología", text: $profesion)
+                campoOnboarding("Especialidad o profesión", placeholder: "Ej: Psicología, Kinesiología, Nutrición", text: $profesion)
                 campoOnboarding("WhatsApp profesional", placeholder: "+56 9 ...", text: $telefono, keyboard: .phonePad)
                 campoOnboarding("Correo profesional", placeholder: "contacto@tuconsulta.cl", text: $correo, keyboard: .emailAddress, autocap: .never)
                 Text("Luego podrás completar tus datos de contacto y redes sociales en Mi consulta › Mi perfil.")
@@ -411,9 +382,9 @@ struct PantallaBienvenidaOnboardingView: View {
     private var pasoAgendaYBooking: some View {
         VStack(spacing: 14) {
             SincroniaSeccionCard {
-                Text("Horario Clínico y Tasa de Ocupación")
+                Text("Horario semanal y ocupación")
                     .font(.headline)
-                Text("Define cuántas horas a la semana atiendes normalmente. Si activas tu Sitio Personal de Reservas, Analítica usará ese horario exacto.")
+                Text("Define cuántas horas a la semana atiendes normalmente. Si activas tu Agenda online, Estadísticas usará ese horario exacto.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
 
@@ -520,11 +491,15 @@ struct PantallaBienvenidaOnboardingView: View {
                 .onChange(of: tipoContribuyenteSII) { _, nuevo in
                     PerfilStorage.tipoContribuyenteSII = nuevo
                     if nuevo == TipoContribuyenteSII.empresaPrimeraCat.rawValue {
-                        regimenBoletaSII = RegimenBoletaSII.eboletaExenta.rawValue
+                        if regimenBoletaSII != RegimenBoletaSII.eboletaExenta.rawValue && regimenBoletaSII != RegimenBoletaSII.eboletaAfecta.rawValue {
+                            regimenBoletaSII = RegimenBoletaSII.eboletaExenta.rawValue
+                        }
+                    } else if nuevo == TipoContribuyenteSII.personaNatural.rawValue {
+                        if regimenBoletaSII != RegimenBoletaSII.emisor.rawValue && regimenBoletaSII != RegimenBoletaSII.receptor.rawValue {
+                            regimenBoletaSII = RegimenBoletaSII.emisor.rawValue
+                        }
                     } else if regimenBoletaSII == RegimenBoletaSII.eboletaExenta.rawValue || regimenBoletaSII == RegimenBoletaSII.eboletaAfecta.rawValue {
-                        regimenBoletaSII = nuevo == TipoContribuyenteSII.sociedadProfesionales.rawValue
-                            ? RegimenBoletaSII.sinRetencion.rawValue
-                            : RegimenBoletaSII.emisor.rawValue
+                        regimenBoletaSII = RegimenBoletaSII.sinRetencion.rawValue
                     }
                     PerfilStorage.regimenBoletaSII = regimenBoletaSII
                 }
@@ -613,7 +588,7 @@ struct PantallaBienvenidaOnboardingView: View {
                     Text("30 días de prueba PRO disponibles")
                         .font(.subheadline.bold())
                 }
-                Text("Puedes usar agenda, pacientes sin duplicados por RUT y cobros pendientes desde ahora en Plan Esencial ($0), o crear tu Cuenta Sincronía para activar 30 días sin costo de boletas SII y Agenda online. Si necesitas ayuda, escríbenos en www.appsincronia.cl/soporte.")
+                Text("Puedes usar agenda, pacientes sin duplicados por RUT y cobros pendientes desde ahora en Plan Esencial ($0 para siempre). Si creas tu Cuenta Sincronía, recibirás 30 días de prueba gratis de PRO (una sola vez por cuenta) para emitir boletas SII y publicar tu Agenda online. Soporte en www.appsincronia.cl/soporte.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -692,17 +667,11 @@ struct PantallaBienvenidaOnboardingView: View {
                     }
                 } label: {
                     HStack(spacing: 6) {
-                        Text(pasoActual < totalPasos - 1 ? "Continuar" : "Finalizar y Comenzar")
-                            .font(.headline)
+                        Text(pasoActual < totalPasos - 1 ? "Continuar" : "Finalizar y comenzar")
                         Image(systemName: pasoActual < totalPasos - 1 ? "arrow.right" : "checkmark.circle.fill")
                     }
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .background(TemaSalud.gradienteSalud)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SincroniaPrimaryButtonStyle())
             }
         }
         .padding(.horizontal, 16)
