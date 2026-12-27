@@ -2347,6 +2347,7 @@ struct ContentView: View {
         #endif
         return .inicio
     }()
+    @State private var modoCentros = false
     @State private var mostrarOnboarding: Bool = {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--demo-onboarding") { return true }
@@ -2356,6 +2357,21 @@ struct ContentView: View {
     
     var body: some View {
         VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Picker("Espacio", selection: $modoCentros) {
+                    Text("Mi consulta").tag(false)
+                    Text("Centros").tag(true)
+                }
+                .pickerStyle(.segmented)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .background(Color(.systemBackground))
+
+            if modoCentros {
+                SincroniaCentrosWorkspaceView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
             TabView(selection: $pestañaActual) {
                 InicioView(irAPestaña: { pestañaActual = $0 })
                     .tag(PestañaApp.inicio)
@@ -2380,6 +2396,7 @@ struct ContentView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             
             barraNavegacionInferior
+            }
         }
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .onAppear {

@@ -25,6 +25,8 @@
 		B10000160000000000000016 /* SincroniaAgendaViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000160000000000000016 /* SincroniaAgendaViews.swift */; };
 		B10000170000000000000017 /* SincroniaPacientesViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000170000000000000017 /* SincroniaPacientesViews.swift */; };
 		B10000180000000000000018 /* SincroniaMiConsultaViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000180000000000000018 /* SincroniaMiConsultaViews.swift */; };
+		B10000190000000000000019 /* SincroniaCentrosService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000190000000000000019 /* SincroniaCentrosService.swift */; };
+		B10000200000000000000020 /* SincroniaCentrosViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000200000000000000020 /* SincroniaCentrosViews.swift */; };
 		B20000010000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F20000010000000000000001 /* Assets.xcassets */; };
 		B20000020000000000000002 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = F20000020000000000000002 /* PrivacyInfo.xcprivacy */; };
 		B30000010000000000000001 /* SincroniaDomainTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F40000010000000000000001 /* SincroniaDomainTests.swift */; };
@@ -61,6 +63,8 @@
 		F10000160000000000000016 /* SincroniaAgendaViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SincroniaAgendaViews.swift; sourceTree = "<group>"; };
 		F10000170000000000000017 /* SincroniaPacientesViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SincroniaPacientesViews.swift; sourceTree = "<group>"; };
 		F10000180000000000000018 /* SincroniaMiConsultaViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SincroniaMiConsultaViews.swift; sourceTree = "<group>"; };
+		F10000190000000000000019 /* SincroniaCentrosService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SincroniaCentrosService.swift; sourceTree = "<group>"; };
+		F10000200000000000000020 /* SincroniaCentrosViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SincroniaCentrosViews.swift; sourceTree = "<group>"; };
 		F40000010000000000000001 /* SincroniaDomainTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SincroniaDomainTests.swift; sourceTree = "<group>"; };
 		F20000010000000000000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		F20000020000000000000002 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
@@ -117,6 +121,8 @@
 				F10000160000000000000016 /* SincroniaAgendaViews.swift */,
 				F10000170000000000000017 /* SincroniaPacientesViews.swift */,
 				F10000180000000000000018 /* SincroniaMiConsultaViews.swift */,
+				F10000190000000000000019 /* SincroniaCentrosService.swift */,
+				F10000200000000000000020 /* SincroniaCentrosViews.swift */,
 				F20000010000000000000001 /* Assets.xcassets */,
 				F30000010000000000000001 /* Info.plist */,
 				F30000020000000000000002 /* Sincronia.entitlements */,
@@ -261,6 +267,8 @@
 				B10000160000000000000016 /* SincroniaAgendaViews.swift in Sources */,
 				B10000170000000000000017 /* SincroniaPacientesViews.swift in Sources */,
 				B10000180000000000000018 /* SincroniaMiConsultaViews.swift in Sources */,
+				B10000190000000000000019 /* SincroniaCentrosService.swift in Sources */,
+				B10000200000000000000020 /* SincroniaCentrosViews.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
