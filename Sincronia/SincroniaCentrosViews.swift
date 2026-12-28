@@ -604,9 +604,9 @@ private struct CrearCentroSheet: View {
                         Text("Solo Profesional").tag("professional")
                     }
                     Picker("Plan (30d prueba)", selection: $planTier) {
-                        Text("Inicial · $24.990 (3 prof.)").tag("inicial")
-                        Text("Crecimiento · $39.990 (7 prof.)").tag("crecimiento")
-                        Text("Pro · $64.990 (15 prof.)").tag("pro")
+                        Text("Inicial (hasta 3 prof.)").tag("inicial")
+                        Text("Crecimiento (hasta 7 prof.)").tag("crecimiento")
+                        Text("Pro (hasta 15 prof.)").tag("pro")
                     }
                 }
                 Section("Boxes iniciales (separados por coma)") {
